@@ -56,13 +56,14 @@
 ## Quick Start
 
 > **Pure-Rust Native Runtime** — **zero Node.js**, **zero Python**, **zero `ffmpeg`**, and **zero `powershell.exe`** required at runtime!  
-> Automatically tracks **Antigravity (`agy` — including subagents, `/swarm` workers & workflows)**, **Claude Code (including `subagents/`)**, **OpenAI Codex**, **Gemini CLI**, and **VS Code / Cursor (`Cline` & `Roo Code`)**.
+> Automatically tracks **Antigravity (CLI `agy`, Desktop & IDE — including subagents, `/swarm` workers & workflows)**, **Claude Code (including `subagents/`)**, **OpenAI Codex**, **Gemini CLI**, and **VS Code / Cursor (`Cline` & `Roo Code`)**.
 
 ### Key Highlights
 - **One-Click Windows Experience**: Double-click **`QuotaMemes.exe`** (or install via **`QuotaMemes-Setup-Windows.exe`** — no Admin/UAC needed) to launch the per-window overlay + **Windows System Tray** + Settings Studio with zero terminal windows.
 - **Shared Per-CLI Quota Pooling (Default)**: All agents, subagents, `/swarm` workers, and sessions inside the same CLI (`Antigravity CLI`, `Claude Code`, `Codex`, `Gemini CLI`) pool into one unified quota counter on every window of that CLI, with a 1-click switch to inspect per-session details.
 - **Continuous Auto-Updating Model Pricing**: Automatically refreshes model token rates from `models.dev`, `OpenRouter`, and `LiteLLM` on a configurable schedule (`15m`–`24h`, default `24h`) and discovers newly released models on first use — while respecting **Offline Mode** (blocks 100% of network calls) and never overwriting manual overrides.
-- **End-of-Day Summary & GitHub-Style Contribution Heatmap**: View daily, monthly, and yearly token density heatmaps (5 intensity levels, toggle between **Tokens** and **Cost/Items**), lossless live conversion into your selected item, streaks, automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
+- **End-of-Day Summary & GitHub-Style Contribution Heatmap**: Accessible right next to **Items** (with a header shortcut & live today-spend badge), featuring daily, monthly, and yearly token density heatmaps (5 intensity levels, toggle between **Tokens** and **Cost/Items**), lossless live conversion into your selected item, streaks, configurable auto-refresh (`15m`–`24h`, default `1h`, plus manual refresh), automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
+- **Fast Bilingual Item Search & Lossless Switching**: Search built-in and custom items in Vietnamese or English (accent-insensitive), import custom images, and switch items anytime without losing accumulated spend.
 
 ### Windows 11 / 10 (Recommended for Everyone)
 
@@ -91,7 +92,7 @@ cd quota-memes
 git clone https://github.com/KBug16507/quota-memes.git
 cd quota-memes
 cargo build --release --workspace
-SKIP_CARGO=0 node scripts/build-plugin.mjs
+mkdir -p plugin/bin && cp target/release/{QuotaMemes,quota-meme,quota-meme-overlay,quota-meme-studio} plugin/bin/
 
 # With Antigravity CLI (agy):
 agy plugin install ./plugin
@@ -112,7 +113,7 @@ quota-meme daily month
 
 ## Outbound Network Requests
 
-Quota Memes is **local-first** (**not 100% offline by default**): your prompts, transcripts, and source code never leave your machine (**zero telemetry, zero analytics, zero web server**), while public model pricing is fetched from external registries so token rates stay up to date. Every possible outbound request is listed below:
+Quota Memes is **local-first**: your prompts, transcripts, and source code never leave your machine (**zero telemetry, zero analytics, zero web server**), while public model pricing is fetched from external registries so token rates stay up to date. Every possible outbound request is listed below:
 
 | Endpoint / Action | Purpose | When It Runs | How to Disable |
 | :--- | :--- | :--- | :--- |

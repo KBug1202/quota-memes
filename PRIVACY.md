@@ -16,7 +16,7 @@
    - `GET https://models.dev/api.json` (nguồn chính — bảng giá chuẩn hãng cho AI CLI, do OpenCode/Anomaly duy trì)
    - `GET https://openrouter.ai/api/v1/models` (giá thị trường real-time 460+ model)
    - `GET https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json` (kho giá cộng đồng BerriAI/LiteLLM)
-   - **Khi nào chạy:** Tự động đồng bộ định kỳ theo chu kỳ bạn chọn (`15p / 1h / 6h / 12h / 24h`, mặc định `6h`) khi **Tự động cập nhật giá model** (`autoPricingSync: true`) đang bật và cả **Chế độ Ngoại tuyến** lẫn **Khóa bảng giá** đều đang tắt; hoặc khi người dùng chủ động bấm nút **Đồng bộ** trong Cài đặt / chạy `quota-meme sync`.
+   - **Khi nào chạy:** Tự động đồng bộ định kỳ theo chu kỳ bạn chọn (`15p / 1h / 6h / 12h / 24h`, mặc định `24h`) khi **Tự động cập nhật giá model** (`autoPricingSync: true`) đang bật và cả **Chế độ Ngoại tuyến** lẫn **Khóa bảng giá** đều đang tắt; hoặc khi người dùng chủ động bấm nút **Đồng bộ** trong Cài đặt / chạy `quota-meme sync`.
    - **Cách tắt hoàn toàn:** Tắt **Tự động cập nhật giá model** nếu chỉ muốn đồng bộ thủ công, hoặc bật công tắc **Chế độ Ngoại tuyến — Tắt cập nhật giá từ server** (`offlineManualPricing: true` hoặc `quota-meme offline on`). Khi bật Ngoại tuyến, ứng dụng **chặn 100% request tới cả 3 nguồn trên** và chỉ dùng bảng giá snapshot cục bộ hoặc giá bạn tự nhập tay (đủ 4 cột `Input / Cache Write / Cache Read / Output`).
 2. **Tải ảnh vật phẩm từ URL (`https://...`)**
    - **Khi nào chạy:** Chỉ chạy khi bạn tự dán một đường dẫn URL ảnh trong hộp thoại **Nhập ảnh**. Nếu bạn chọn file ảnh từ máy tính, không có request mạng nào được tạo ra.
@@ -42,7 +42,7 @@
    - `GET https://models.dev/api.json` (primary — official direct provider pricing curated for coding CLIs)
    - `GET https://openrouter.ai/api/v1/models` (live market pricing across 460+ models)
    - `GET https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json` (BerriAI/LiteLLM official open-source registry)
-   - **Trigger:** Automatically syncs on your chosen interval (`15m / 1h / 6h / 12h / 24h`, default `6h`) when **Auto-update model prices** (`autoPricingSync: true`) is ON and both **Offline Mode** and **Pricing Lock** are OFF; or manually when clicking **Sync** in Settings / running `quota-meme sync`.
+   - **Trigger:** Automatically syncs on your chosen interval (`15m / 1h / 6h / 12h / 24h`, default `24h`) when **Auto-update model prices** (`autoPricingSync: true`) is ON and both **Offline Mode** and **Pricing Lock** are OFF; or manually when clicking **Sync** in Settings / running `quota-meme sync`.
    - **How to disable completely:** Turn off **Auto-update model prices** for manual-only sync, or enable **Offline Mode — Disable server price updates** (`offlineManualPricing: true` or `quota-meme offline on`). When Offline Mode is active, all 3 endpoints are **100% blocked** and only the built-in snapshot or your manual 4-column token prices (`Input / Cache Write / Cache Read / Output`) are used.
 2. **Custom Image Import by URL (`https://...`)**
    - **Trigger:** Only when you manually paste an image URL in Import Image. Local file uploads make zero network requests.

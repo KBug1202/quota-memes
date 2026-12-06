@@ -220,6 +220,7 @@ pub fn create_default_plugin_config() -> PluginConfig {
         daily_summary_hour: 22,
         daily_summary_minute: 0,
         daily_refresh_interval_minutes: 60,
+        token_poll_interval_seconds: 30,
     }
 }
 
@@ -327,6 +328,7 @@ pub fn load_plugin_config(data_dir: &Path) -> PluginConfig {
     }
     stored.pricing_sync_interval_minutes = stored.pricing_sync_interval_minutes.clamp(15, 10_080);
     stored.daily_refresh_interval_minutes = stored.daily_refresh_interval_minutes.clamp(5, 1440);
+    stored.token_poll_interval_seconds = stored.token_poll_interval_seconds.clamp(5, 3600);
     stored.daily_summary_hour = stored.daily_summary_hour.min(23);
     stored.daily_summary_minute = stored.daily_summary_minute.min(59);
 
@@ -571,4 +573,35 @@ pub fn reset_session_state(data_dir: &Path) -> PluginState {
     }
     let _ = save_plugin_state(&fresh, data_dir);
     fresh
+}
+
+const POLL_MARKER_FILE: &str = ".last-poll-ts";
+
+/// Records that a background or hook token measurement scan just ran without rewriting `state.json`.
+pub fn touch_poll_marker(data_dir: &Path) {
+    if !data_dir.exists() {
+        let _ = fs::create_dir_all(data_dir);
+    }
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let _ = fs::write(data_dir.join(POLL_MARKER_FILE), now_ms.to_string());
+}
+
+/// Returns how long ago the most recent token poll or state write occurred.
+pub fn last_poll_elapsed(data_dir: &Path) -> Option<Duration> {
+    let marker_mod = fs::metadata(data_dir.join(POLL_MARKER_FILE))
+        .ok()
+        .and_then(|m| m.modified().ok());
+    let state_mod = fs::metadata(data_dir.join("state.json"))
+        .ok()
+        .and_then(|m| m.modified().ok());
+    let latest = match (marker_mod, state_mod) {
+        (Some(a), Some(b)) => Some(if a >= b { a } else { b }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }?;
+    latest.elapsed().ok()
 }

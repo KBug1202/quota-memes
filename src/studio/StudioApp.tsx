@@ -120,6 +120,10 @@ export function StudioApp() {
   const inFlightSaveRef = useRef(false);
   const queuedConfigRef = useRef<PluginConfig | null>(null);
   const lastLocalSaveAtRef = useRef(0);
+  const configRef = useRef<PluginConfig | null>(null);
+  const dailyFetchSeqRef = useRef(0);
+  const prevTabRef = useRef<StudioTabId>(activeTab);
+  configRef.current = config;
 
   const loadAll = useCallback(async () => {
     try {
@@ -144,6 +148,7 @@ export function StudioApp() {
   }, []);
 
   const handleRefreshDaily = useCallback(async () => {
+    const seq = ++dailyFetchSeqRef.current;
     setIsRefreshingDaily(true);
     try {
       const res = await invokeStudioBridge<{ history?: unknown } | DailyHistoryFile>(
@@ -153,7 +158,7 @@ export function StudioApp() {
         res && typeof res === 'object' && 'history' in res && res.history !== undefined
           ? res.history
           : res;
-      if (raw) {
+      if (raw && seq === dailyFetchSeqRef.current) {
         setDailyHistory(normalizeDailyHistory(raw));
       }
     } finally {
@@ -166,6 +171,14 @@ export function StudioApp() {
   }, [loadAll]);
 
   useEffect(() => {
+    const prev = prevTabRef.current;
+    prevTabRef.current = activeTab;
+    if (activeTab === 'daily' && prev !== 'daily') {
+      void handleRefreshDaily();
+    }
+  }, [activeTab, handleRefreshDaily]);
+
+  useEffect(() => {
     return subscribeStudioExternalUpdate((patch) => {
       if (typeof patch.overlayRunning === 'boolean') {
         setOverlayRunning(patch.overlayRunning);
@@ -174,6 +187,7 @@ export function StudioApp() {
         setSessionState(patch.state);
       }
       if (patch.dailyHistory) {
+        dailyFetchSeqRef.current += 1;
         setDailyHistory(normalizeDailyHistory(patch.dailyHistory));
       }
       if (Array.isArray(patch.customItems)) {
@@ -276,6 +290,15 @@ export function StudioApp() {
       inFlightSaveRef.current = false;
     }
   }, []);
+
+  const handlePatchConfig = useCallback(
+    (patch: Partial<PluginConfig>) => {
+      const current = configRef.current;
+      if (!current) return;
+      void persistConfig({ ...current, ...patch });
+    },
+    [persistConfig],
+  );
 
   const updateAudio = useCallback(
     (patch: Partial<AudioSettings>) => {
@@ -2023,7 +2046,7 @@ export function StudioApp() {
             activeItem={activeItem}
             lang={lang}
             t={t}
-            onUpdateConfig={(patch) => void persistConfig({ ...config, ...patch })}
+            onUpdateConfig={handlePatchConfig}
             onRefreshDaily={handleRefreshDaily}
             isRefreshingDaily={isRefreshingDaily}
           />

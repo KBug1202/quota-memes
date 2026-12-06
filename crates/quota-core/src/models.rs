@@ -710,6 +710,9 @@ fn default_pricing_sync_interval() -> u64 {
 fn default_daily_refresh_interval() -> u64 {
     60
 }
+fn default_token_poll_interval() -> u64 {
+    30
+}
 fn default_daily_summary_hour() -> u8 {
     22
 }
@@ -772,6 +775,8 @@ pub struct PluginConfig {
     pub daily_summary_minute: u8,
     #[serde(default = "default_daily_refresh_interval")]
     pub daily_refresh_interval_minutes: u64,
+    #[serde(default = "default_token_poll_interval")]
+    pub token_poll_interval_seconds: u64,
 }
 
 impl Default for PluginConfig {

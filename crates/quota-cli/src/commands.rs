@@ -1133,7 +1133,7 @@ pub fn handle_watch() -> i32 {
             });
     }
 
-    run_multi_app_watcher(5000, Arc::clone(&stop_flag));
+    run_multi_app_watcher(30_000, Arc::clone(&stop_flag));
     stop_flag.store(true, Ordering::Relaxed);
     0
 }

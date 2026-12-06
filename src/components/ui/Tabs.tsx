@@ -26,17 +26,31 @@ export function Tabs<T extends string = string>({
   size = 'md',
   className = '',
 }: TabsProps<T>) {
+  const tablistRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+
+  const scrollActiveTabIntoRow = (btn: HTMLButtonElement | null) => {
+    const container = tablistRef.current;
+    if (!container || !btn) return;
+    const btnLeft = btn.offsetLeft;
+    const btnRight = btnLeft + btn.offsetWidth;
+    const viewLeft = container.scrollLeft;
+    const viewRight = viewLeft + container.clientWidth;
+    if (btnLeft < viewLeft) {
+      container.scrollLeft = btnLeft;
+    } else if (btnRight > viewRight) {
+      container.scrollLeft = btnRight - container.clientWidth;
+    }
+  };
 
   useEffect(() => {
-    const activeIndex = tabs.findIndex((t) => t.id === activeId);
+    const activeIndex = tabsRef.current.findIndex((t) => t.id === activeId);
     if (activeIndex >= 0) {
-      buttonRefs.current[activeIndex]?.scrollIntoView?.({
-        block: 'nearest',
-        inline: 'nearest',
-      });
+      scrollActiveTabIntoRow(buttonRefs.current[activeIndex]);
     }
-  }, [activeId, tabs]);
+  }, [activeId]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (tabs.length === 0) return;
@@ -58,7 +72,7 @@ export function Tabs<T extends string = string>({
       onChange(targetTab.id);
       const nextBtn = buttonRefs.current[nextIndex];
       nextBtn?.focus();
-      nextBtn?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      scrollActiveTabIntoRow(nextBtn);
     }
   };
 
@@ -66,6 +80,7 @@ export function Tabs<T extends string = string>({
 
   return (
     <div
+      ref={tablistRef}
       role="tablist"
       aria-label={ariaLabel}
       className={`paper-tablist-frame tabs-scroll-row flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl p-1 ${className}`}

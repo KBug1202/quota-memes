@@ -187,6 +187,11 @@ export interface StudioStrings {
   autoPricingToggle: string;
   autoPricingDesc: string;
   pricingIntervalLabel: string;
+  intervalShort5s: string;
+  intervalShort15s: string;
+  intervalShort30s: string;
+  intervalShort1m: string;
+  intervalShort5m: string;
   intervalShort15m: string;
   intervalShort30m: string;
   intervalShort1h: string;
@@ -244,6 +249,8 @@ export interface StudioStrings {
   dailyQuickBadge: string;
   dailyQuickOpenTitle: string;
   dailyRefreshNowBtn: string;
+  tokenPollIntervalLabel: string;
+  tokenPollIntervalDesc: string;
   dailyRefreshIntervalLabel: string;
   dailyRefreshIntervalDesc: string;
   dailyPanelTitle: string;
@@ -399,6 +406,11 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     autoPricingToggle: 'Tự động cập nhật giá model',
     autoPricingDesc: 'Tự đồng bộ bảng giá định kỳ khi chế độ Ngoại tuyến & Khóa giá đang tắt.',
     pricingIntervalLabel: 'Chu kỳ cập nhật',
+    intervalShort5s: '5s',
+    intervalShort15s: '15s',
+    intervalShort30s: '30s',
+    intervalShort1m: '1p',
+    intervalShort5m: '5p',
     intervalShort15m: '15p',
     intervalShort30m: '30p',
     intervalShort1h: '1h',
@@ -505,6 +517,8 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailyQuickBadge: 'Heatmap',
     dailyQuickOpenTitle: 'Mở Tổng kết & Bản đồ nhiệt ngày',
     dailyRefreshNowBtn: 'Làm mới',
+    tokenPollIntervalLabel: 'Chu kỳ đo token',
+    tokenPollIntervalDesc: 'Quét log token theo từng đợt để nhẹ máy và tránh làm mới UI liên tục (mặc định 30s; vẫn tự chốt khi AI kết thúc lượt).',
     dailyRefreshIntervalLabel: 'Chu kỳ tự làm mới Heatmap',
     dailyRefreshIntervalDesc: 'Tự động cập nhật lịch nhiệt định kỳ để tiết kiệm CPU (mặc định 1h; vẫn có thể bấm Làm mới bất cứ lúc nào).',
     dailyPanelTitle: 'Tổng kết & Bản đồ nhiệt Token',
@@ -658,6 +672,11 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     autoPricingToggle: 'Auto-update model prices',
     autoPricingDesc: 'Periodically syncs prices from models.dev / OpenRouter / LiteLLM when Offline & Lock are OFF.',
     pricingIntervalLabel: 'Update interval',
+    intervalShort5s: '5s',
+    intervalShort15s: '15s',
+    intervalShort30s: '30s',
+    intervalShort1m: '1m',
+    intervalShort5m: '5m',
     intervalShort15m: '15m',
     intervalShort30m: '30m',
     intervalShort1h: '1h',
@@ -764,6 +783,8 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailyQuickBadge: 'Heatmap',
     dailyQuickOpenTitle: 'Open Daily Summary & Heatmap',
     dailyRefreshNowBtn: 'Refresh',
+    tokenPollIntervalLabel: 'Token measurement interval',
+    tokenPollIntervalDesc: 'Batches token log scans on a schedule to save CPU and avoid constant UI refreshes (default 30s; still captures turn-end Stop events).',
     dailyRefreshIntervalLabel: 'Heatmap auto-refresh',
     dailyRefreshIntervalDesc: 'Auto-refreshes the heatmap on a schedule to save CPU (default 1h; you can always click Refresh anytime).',
     dailyPanelTitle: 'Daily Summary & Token Heatmap',

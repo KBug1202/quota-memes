@@ -20,17 +20,16 @@ use crate::pricing_math::calculate_cost_receipt;
 use crate::storage::{
     acquire_state_lock, get_active_catalog_item, get_data_dir, get_or_create_cli_pool,
     get_or_create_session_bucket, get_runtime_dir, load_plugin_config, load_plugin_state,
-    save_plugin_state, SessionBucketMeta,
+    save_plugin_state, touch_poll_marker, SessionBucketMeta,
 };
 use crate::window_matcher::scan_active_ai_windows;
 use chrono::{Local, Timelike, Utc};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const COLD_START_SEED_AGE_MS: u128 = 6 * 60 * 60 * 1000;
@@ -38,24 +37,7 @@ const ACTIVE_SCAN_AGE_MS: u128 = 10 * 60 * 1000;
 const AUTO_SYNC_CHECK_INTERVAL_SECS: u64 = 15 * 60;
 const DAILY_SUMMARY_CHECK_INTERVAL_SECS: u64 = 60 * 60;
 const UNKNOWN_MODEL_SYNC_COOLDOWN_SECS: u64 = 10 * 60;
-const MIN_SCAN_INTERVAL: Duration = Duration::from_millis(1000);
-const FS_EVENT_DEBOUNCE: Duration = Duration::from_millis(200);
-
-fn is_relevant_fs_event(ev: &Event) -> bool {
-    match ev.kind {
-        EventKind::Create(_) | EventKind::Modify(_) => {}
-        _ => return false,
-    }
-    if ev.paths.is_empty() {
-        return true;
-    }
-    ev.paths.iter().any(|p| {
-        matches!(
-            p.extension().and_then(|e| e.to_str()),
-            Some("jsonl") | Some("json")
-        )
-    })
-}
+const WATCHER_IDLE_TICK: Duration = Duration::from_secs(1);
 
 fn file_mtime_ns(path: &Path) -> u128 {
     fs::metadata(path)
@@ -172,32 +154,6 @@ fn ide_editor_config_dir(home: &Path, editor: &str) -> PathBuf {
     {
         home.join(".config").join(editor)
     }
-}
-
-fn watch_root_dirs() -> Vec<PathBuf> {
-    let Some(home) = dirs::home_dir() else {
-        return Vec::new();
-    };
-    let mut dirs = vec![
-        home.join(".gemini").join("antigravity-cli").join("brain"),
-        home.join(".gemini").join("antigravity").join("brain"),
-        home.join(".gemini").join("antigravity-ide").join("brain"),
-        home.join(".claude").join("projects"),
-        home.join(".codex").join("sessions"),
-        home.join(".gemini").join("tmp"),
-    ];
-    for editor in ["Code", "Cursor"] {
-        for ext in ["saoudrizwan.claude-dev", "rooveterinaryinc.roo-cline"] {
-            dirs.push(
-                ide_editor_config_dir(&home, editor)
-                    .join("User")
-                    .join("globalStorage")
-                    .join(ext)
-                    .join("tasks"),
-            );
-        }
-    }
-    dirs
 }
 
 fn resolve_root_conversation(
@@ -532,7 +488,7 @@ fn is_process_alive(pid: u32) -> bool {
     }
 }
 
-pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
+pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
     let _pid_lock = WatcherPidLock::acquire();
     let expected_parent_pid = env::var("QUOTA_MEMES_WATCH_PARENT_PID")
         .ok()
@@ -565,26 +521,8 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
             let _ = save_plugin_state(&initial_state, &data_dir);
         }
     }
+    touch_poll_marker(&data_dir);
 
-    // Set up optional filesystem watcher (notify) for instant wakeup on writes only (never Access events)
-    let (tx, rx) = mpsc::channel::<()>();
-    let mut _watcher: Option<RecommendedWatcher> = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        if let Ok(ev) = res {
-            if is_relevant_fs_event(&ev) {
-                let _ = tx.send(());
-            }
-        }
-    })
-    .ok();
-    if let Some(ref mut w) = _watcher {
-        for dir in watch_root_dirs() {
-            if dir.exists() {
-                let _ = w.watch(&dir, RecursiveMode::Recursive);
-            }
-        }
-    }
-
-    let poll_duration = Duration::from_millis(poll_ms.max(200));
     let sync_in_flight = Arc::new(AtomicBool::new(false));
     let spawn_background_pricing_sync = |dir: PathBuf, force: bool, guard: Arc<AtomicBool>| {
         if guard
@@ -607,22 +545,16 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
         .checked_sub(Duration::from_secs(DAILY_SUMMARY_CHECK_INTERVAL_SECS))
         .unwrap_or_else(Instant::now);
     let mut last_checked_summary_date: Option<String> = None;
-    let mut last_scan_at = Instant::now()
-        .checked_sub(MIN_SCAN_INTERVAL)
-        .unwrap_or_else(Instant::now);
+    let mut last_scan_at = Instant::now();
 
     let cfg_path = data_dir.join("config.json");
     let mut cached_config_mtime = file_mtime_ns(&cfg_path);
     let mut cached_config = load_plugin_config(&data_dir);
+    let mut scan_interval =
+        Duration::from_secs(cached_config.token_poll_interval_seconds.clamp(5, 3600));
 
     while !stop_flag.load(Ordering::Relaxed) {
-        // Wait for either a filtered write event or fallback poll timeout
-        let got_fs_event = rx.recv_timeout(poll_duration).is_ok();
-        if got_fs_event {
-            // Coalesce rapid bursts of transcript writes before scanning
-            std::thread::sleep(FS_EVENT_DEBOUNCE);
-            while rx.try_recv().is_ok() {}
-        }
+        std::thread::sleep(WATCHER_IDLE_TICK);
 
         if stop_flag.load(Ordering::Relaxed) {
             break;
@@ -634,23 +566,20 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
             }
         }
 
-        // Enforce a minimum cooldown between full candidate scans to cap CPU under heavy I/O
-        let since_last_scan = last_scan_at.elapsed();
-        if since_last_scan < MIN_SCAN_INTERVAL {
-            std::thread::sleep(MIN_SCAN_INTERVAL - since_last_scan);
-            while rx.try_recv().is_ok() {}
-            if stop_flag.load(Ordering::Relaxed) {
-                break;
-            }
-        }
-        last_scan_at = Instant::now();
-
-        // Reload config.json only when its mtime actually changes
+        // Reload config.json only when its mtime actually changes so interval updates take effect within 1s
         let cur_cfg_mtime = file_mtime_ns(&cfg_path);
         if cur_cfg_mtime != cached_config_mtime {
             cached_config_mtime = cur_cfg_mtime;
             cached_config = load_plugin_config(&data_dir);
+            scan_interval =
+                Duration::from_secs(cached_config.token_poll_interval_seconds.clamp(5, 3600));
         }
+
+        if last_scan_at.elapsed() < scan_interval {
+            continue;
+        }
+        last_scan_at = Instant::now();
+        touch_poll_marker(&data_dir);
         let config = &cached_config;
 
         // Every 15 minutes, check if the configured pricing sync interval (default 24h) has elapsed
@@ -685,7 +614,8 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
             }
         }
 
-        let candidates = discover_candidates(ACTIVE_SCAN_AGE_MS, config.include_subagents);
+        let scan_age_ms = ACTIVE_SCAN_AGE_MS.max(scan_interval.as_millis().saturating_mul(2));
+        let candidates = discover_candidates(scan_age_ms, config.include_subagents);
         let mut changed: Vec<WatchedCandidate> = Vec::new();
         for cand in candidates {
             let prev = seen_file_state.get(&cand.file_path).copied();

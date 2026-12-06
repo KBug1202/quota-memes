@@ -13,7 +13,6 @@ rand.workspace = true
 unicode-normalization.workspace = true
 dirs.workspace = true
 ureq.workspace = true
-notify.workspace = true
 url.workspace = true
 
 [target.'cfg(unix)'.dependencies]

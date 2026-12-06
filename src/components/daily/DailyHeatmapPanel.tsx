@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   Calendar,
   CalendarDays,
@@ -125,7 +125,7 @@ function computeStreaks(days: Record<string, DailyUsageRecord>, todayKey: string
   return { currentStreak: current, longestStreak: longest };
 }
 
-export function DailyHeatmapPanel({
+export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
   history,
   config,
   activeItem,
@@ -301,6 +301,7 @@ export function DailyHeatmapPanel({
   const currentScope: QuotaScope = config.quotaScope ?? 'per-cli';
   const summaryHour = config.dailySummaryHour ?? 22;
   const summaryMinute = config.dailySummaryMinute ?? 0;
+  const tokenPollInterval = config.tokenPollIntervalSeconds ?? 30;
   const dailyRefreshInterval = config.dailyRefreshIntervalMinutes ?? 60;
 
   return (
@@ -845,6 +846,43 @@ export function DailyHeatmapPanel({
             </p>
           </div>
 
+          {/* Token Measurement Interval Selector (default 30s batch polling) */}
+          <div className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Clock size={13} strokeWidth={2.2} className="text-[var(--gold-text)]" />
+                <span className="text-xs font-extrabold text-[var(--ink-primary)]">
+                  {t.tokenPollIntervalLabel}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { secs: 5, label: t.intervalShort5s },
+                    { secs: 15, label: t.intervalShort15s },
+                    { secs: 30, label: t.intervalShort30s },
+                    { secs: 60, label: t.intervalShort1m },
+                    { secs: 300, label: t.intervalShort5m },
+                  ] as const
+                ).map(({ secs, label }) => (
+                  <Button
+                    key={secs}
+                    variant={tokenPollInterval === secs ? 'gold' : 'paper'}
+                    size="sm"
+                    onClick={() => onUpdateConfig({ tokenPollIntervalSeconds: secs })}
+                    data-testid={`token-poll-interval-${secs}`}
+                    className="!px-2 !py-0.5 font-mono-num text-[11px]"
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+              {t.tokenPollIntervalDesc}
+            </p>
+          </div>
+
           {/* Heatmap Auto-Refresh Interval Selector (default 1h to save CPU) */}
           <div className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -954,4 +992,4 @@ export function DailyHeatmapPanel({
       </Panel>
     </div>
   );
-}
+});

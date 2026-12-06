@@ -114,7 +114,7 @@ fn main() {
             });
     }
 
-    // Background external file & overlay status watcher (2s interval; dailyHistory throttled to dailyRefreshIntervalMinutes, default 60m)
+    // Background external file & overlay status watcher (2s loop for config/overlay; state throttled to tokenPollIntervalSeconds, dailyHistory to dailyRefreshIntervalMinutes)
     let watcher_stop = Arc::new(AtomicBool::new(false));
     {
         let watch_data_dir = data_dir.clone();
@@ -130,12 +130,16 @@ fn main() {
                 let custom_path = watch_data_dir.join("custom-items.json");
                 let daily_path = watch_data_dir.join("daily-history.json");
 
+                let mut last_watcher_cfg_mtime = rpc::file_mtime_ns(&cfg_path);
                 let mut last_state_mtime = rpc::file_mtime_ns(&state_path);
                 let mut last_daily_mtime = rpc::file_mtime_ns(&daily_path);
                 let mut last_overlay_running = is_overlay_running(None);
-                let mut daily_refresh_interval_mins = load_plugin_config(&watch_data_dir)
-                    .daily_refresh_interval_minutes
-                    .clamp(5, 1440);
+                let init_watch_cfg = load_plugin_config(&watch_data_dir);
+                let mut token_poll_interval_secs =
+                    init_watch_cfg.token_poll_interval_seconds.clamp(5, 3600);
+                let mut daily_refresh_interval_mins =
+                    init_watch_cfg.daily_refresh_interval_minutes.clamp(5, 1440);
+                let mut last_state_push = Instant::now();
                 let mut last_daily_push = Instant::now();
 
                 while !watch_stop.load(Ordering::Relaxed) {
@@ -145,7 +149,6 @@ fn main() {
                     }
 
                     let cfg_mt = rpc::file_mtime_ns(&cfg_path);
-                    let state_mt = rpc::file_mtime_ns(&state_path);
                     let custom_mt = rpc::file_mtime_ns(&custom_path);
                     let ov_running = is_overlay_running(None);
 
@@ -166,22 +169,32 @@ fn main() {
 
                     let mut patch = Map::new();
 
-                    if cfg_changed {
+                    // Always reload interval settings when config.json changes (even from Studio's own saveConfig)
+                    if cfg_mt > 0 && cfg_mt != last_watcher_cfg_mtime {
+                        last_watcher_cfg_mtime = cfg_mt;
                         let cfg = load_plugin_config(&watch_data_dir);
+                        token_poll_interval_secs = cfg.token_poll_interval_seconds.clamp(5, 3600);
                         daily_refresh_interval_mins =
                             cfg.daily_refresh_interval_minutes.clamp(5, 1440);
-                        let new_title = tr(get_lang(&cfg), "studio_title").to_string();
-                        let _ = watch_proxy.send_event(UserEvent::SetTitle(new_title));
-                        if let Ok(v) = serde_json::to_value(&cfg) {
-                            patch.insert("config".to_string(), v);
+                        if cfg_changed {
+                            let new_title = tr(get_lang(&cfg), "studio_title").to_string();
+                            let _ = watch_proxy.send_event(UserEvent::SetTitle(new_title));
+                            if let Ok(v) = serde_json::to_value(&cfg) {
+                                patch.insert("config".to_string(), v);
+                            }
                         }
                     }
 
-                    if state_mt > 0 && state_mt != last_state_mtime {
-                        last_state_mtime = state_mt;
-                        let st = load_plugin_state(&watch_data_dir);
-                        if let Ok(v) = serde_json::to_value(&st) {
-                            patch.insert("state".to_string(), v);
+                    if last_state_push.elapsed() >= Duration::from_secs(token_poll_interval_secs) {
+                        last_state_push = Instant::now();
+                        let state_mt = rpc::file_mtime_ns(&state_path);
+                        if state_mt > 0 && state_mt != last_state_mtime {
+                            last_state_mtime = state_mt;
+                            let st =
+                                rpc::slim_state_for_studio(load_plugin_state(&watch_data_dir));
+                            if let Ok(v) = serde_json::to_value(&st) {
+                                patch.insert("state".to_string(), v);
+                            }
                         }
                     }
 

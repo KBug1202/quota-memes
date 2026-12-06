@@ -13,13 +13,14 @@ use crate::pricing_math::{
 };
 use crate::storage::{
     acquire_state_lock, get_active_catalog_item, get_data_dir, get_or_create_cli_pool,
-    get_or_create_session_bucket, load_plugin_config, load_plugin_state, save_plugin_state,
-    SessionBucketMeta,
+    get_or_create_session_bucket, last_poll_elapsed, load_plugin_config, load_plugin_state,
+    save_plugin_state, touch_poll_marker, SessionBucketMeta,
 };
 use crate::usage_quota::format_quota_summary_line;
 use crate::window_matcher::resolve_hyprland_window_for_pid;
 use chrono::{DateTime, Utc};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const MAX_RECENT_TURNS: usize = 50;
 
@@ -116,6 +117,7 @@ pub struct ProcessHookDeps<'a> {
     pub quota_fetcher: Option<QuotaFetcherFn<'a>>,
     pub overlay_sender: Option<&'a dyn Fn(&OverlayEvent) -> bool>,
     pub window_resolver: Option<&'a dyn Fn() -> Option<HyprlandWindowInfo>>,
+    pub enforce_poll_interval: bool,
 }
 
 pub fn process_hook_event(
@@ -123,14 +125,29 @@ pub fn process_hook_event(
     deps: &ProcessHookDeps<'_>,
 ) -> HookOutputPayload {
     let data_dir = deps.data_dir.clone().unwrap_or_else(get_data_dir);
-    let _state_lock = acquire_state_lock(&data_dir);
-    let config = load_plugin_config(&data_dir);
-    let mut state = load_plugin_state(&data_dir);
-    let active_item = get_active_catalog_item(&config, &data_dir);
     let event_name = payload
         .hook_event_name
         .as_deref()
         .unwrap_or("PostInvocation");
+    let config = load_plugin_config(&data_dir);
+
+    if deps.enforce_poll_interval
+        && event_name == "PostInvocation"
+        && !config.inline_card_enabled
+    {
+        let interval = Duration::from_secs(config.token_poll_interval_seconds.clamp(5, 3600));
+        if last_poll_elapsed(&data_dir)
+            .map(|el| el < interval)
+            .unwrap_or(false)
+        {
+            return HookOutputPayload::default();
+        }
+    }
+
+    let _state_lock = acquire_state_lock(&data_dir);
+    let mut state = load_plugin_state(&data_dir);
+    let active_item = get_active_catalog_item(&config, &data_dir);
+    let mut state_dirty = false;
 
     let send_ev = |ev: &OverlayEvent| -> bool {
         if let Some(sender) = deps.overlay_sender {
@@ -142,6 +159,7 @@ pub fn process_hook_event(
 
     let today = local_date_today();
     if ensure_daily_rollover(&mut state, &config, &data_dir, &today) {
+        state_dirty = true;
         let _ = send_ev(&OverlayEvent::StateReset {
             session_key: None,
             window_address: None,
@@ -172,13 +190,29 @@ pub fn process_hook_event(
     let window_address = win_info.as_ref().map(|w| w.address.clone());
 
     let short_id: String = conversation_id.chars().take(8).collect();
+    let session_label = format!("agy · {}", short_id);
+    let session_changed = match state.sessions.get(&session_key) {
+        None => true,
+        Some(existing) => {
+            (window_address.is_some() && existing.window_address != window_address)
+                || existing.label != session_label
+                || payload
+                    .model_name
+                    .as_deref()
+                    .map(|m| existing.last_model != m)
+                    .unwrap_or(false)
+        }
+    };
+    if session_changed {
+        state_dirty = true;
+    }
     let bucket_snapshot = {
         let bucket = get_or_create_session_bucket(
             &mut state,
             &session_key,
             SessionBucketMeta {
                 app_id: Some(app_id),
-                label: Some(format!("agy · {}", short_id)),
+                label: Some(session_label),
                 window_address: window_address.clone(),
                 last_model: payload.model_name.clone(),
                 provenance_label: None,
@@ -186,12 +220,28 @@ pub fn process_hook_event(
         );
         bucket.clone()
     };
+
+    let cli_pool_key = app_id.as_str().to_string();
+    let pool_changed = match state.cli_pools.get(&cli_pool_key) {
+        None => true,
+        Some(existing) => {
+            (window_address.is_some() && existing.window_address != window_address)
+                || payload
+                    .model_name
+                    .as_deref()
+                    .map(|m| existing.last_model != m)
+                    .unwrap_or(false)
+        }
+    };
+    if pool_changed {
+        state_dirty = true;
+    }
     let _ = get_or_create_cli_pool(
         &mut state,
         app_id,
         SessionBucketMeta {
             app_id: Some(app_id),
-            label: Some(app_id.as_str().to_string()),
+            label: Some(cli_pool_key.clone()),
             window_address: window_address.clone(),
             last_model: payload.model_name.clone(),
             provenance_label: None,
@@ -199,13 +249,23 @@ pub fn process_hook_event(
     );
 
     if let Some(ref addr) = window_address {
-        state
+        if state
             .window_to_session
-            .insert(addr.clone(), session_key.clone());
+            .get(addr)
+            .map(|s| s.as_str())
+            != Some(session_key.as_str())
+        {
+            state
+                .window_to_session
+                .insert(addr.clone(), session_key.clone());
+            state_dirty = true;
+        }
     }
 
     if event_name == "SessionStart" {
-        let _ = save_plugin_state(&state, &data_dir);
+        if state_dirty {
+            let _ = save_plugin_state(&state, &data_dir);
+        }
         if let Some(addr) = window_address {
             let ev = OverlayEvent::SessionBound {
                 session_key,
@@ -232,6 +292,9 @@ pub fn process_hook_event(
     };
     let adapter = select_adapter(&adapter_ctx);
     let read_result = adapter.read_turn_deltas(&adapter_ctx, &state.cursors);
+    if state.cursors != read_result.updated_cursors {
+        state_dirty = true;
+    }
     state.cursors = read_result.updated_cursors;
 
     let mut delta_cost_usd = 0.0;
@@ -338,6 +401,7 @@ pub fn process_hook_event(
     let next_global_metrics = compute_live_item_metrics(next_global_total, active_item.price_usd);
 
     if delta_cost_usd > 0.0 || !recorded_turns.is_empty() {
+        state_dirty = true;
         let now_iso = Utc::now().to_rfc3339();
         let turn_count = recorded_turns.len() as u64;
 
@@ -433,7 +497,10 @@ pub fn process_hook_event(
     if !deps.skip_quota_fetch && (read_result.is_terminal_turn || event_name == "Stop") {
         if let Some(fetcher) = deps.quota_fetcher {
             quota = fetcher(state.last_quota_snapshot.as_ref(), false);
-            state.last_quota_snapshot = quota.clone();
+            if quota != state.last_quota_snapshot {
+                state.last_quota_snapshot = quota.clone();
+                state_dirty = true;
+            }
         } else if let Some(refresher) = deps.quota_refresher {
             let is_stale = quota
                 .as_ref()
@@ -508,6 +575,7 @@ pub fn process_hook_event(
                     quota,
                 });
                 state.pending_turn = None;
+                state_dirty = true;
                 output = HookOutputPayload {
                     inject_steps: Some(vec![HookInjectStep {
                         system_message: HookSystemMessageInner {
@@ -520,10 +588,13 @@ pub fn process_hook_event(
                 };
             }
         }
-    } else if read_result.is_terminal_turn {
-        state.pending_turn = None;
+    } else if read_result.is_terminal_turn && state.pending_turn.take().is_some() {
+        state_dirty = true;
     }
 
-    let _ = save_plugin_state(&state, &data_dir);
+    touch_poll_marker(&data_dir);
+    if state_dirty {
+        let _ = save_plugin_state(&state, &data_dir);
+    }
     output
 }

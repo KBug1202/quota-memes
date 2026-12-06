@@ -31,6 +31,28 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub const AUDIO_PICKER_EXTENSIONS: &[&str] = &["wav", "mp3", "ogg", "flac", "m4a", "webm", "opus"];
+pub const STUDIO_MAX_SESSIONS: usize = 24;
+
+/// Strips heavy backend-only fields (`cursors`, `recentTurns`, `pendingTurn`, `windowToSession`)
+/// and caps `sessions` to the newest `STUDIO_MAX_SESSIONS` entries so WebView IPC payloads stay tiny.
+pub fn slim_state_for_studio(
+    mut state: quota_core::models::PluginState,
+) -> quota_core::models::PluginState {
+    state.cursors.clear();
+    state.recent_turns.clear();
+    state.pending_turn = None;
+    state.window_to_session.clear();
+
+    if state.sessions.len() > STUDIO_MAX_SESSIONS {
+        let mut entries: Vec<(String, quota_core::models::SessionBucket)> =
+            state.sessions.into_iter().collect();
+        entries.sort_by(|a, b| b.1.updated_at.cmp(&a.1.updated_at));
+        entries.truncate(STUDIO_MAX_SESSIONS);
+        state.sessions = entries.into_iter().collect();
+    }
+
+    state
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RpcRequest {
@@ -222,7 +244,7 @@ pub fn dispatch_sync(ctx: &mut RpcContext, action: &str, payload: &Value) -> Rpc
     match action {
         "getInitialData" => {
             let config = load_plugin_config(&ctx.data_dir);
-            let state = load_plugin_state(&ctx.data_dir);
+            let state = slim_state_for_studio(load_plugin_state(&ctx.data_dir));
             let custom_items = load_custom_items(&ctx.data_dir);
             let item = get_active_catalog_item(&config, &ctx.data_dir);
             let overlay_running = is_overlay_running(ctx.ipc_endpoint_override.as_ref());
@@ -867,5 +889,54 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slim_state_for_studio_strips_heavy_fields_and_caps_sessions() {
+        let mut st = quota_core::storage::create_default_plugin_state();
+        st.total_spent_usd = 42.5;
+        st.session_count = 12;
+        st.cursors.insert("conv-1".to_string(), vec![1, 2, 3]);
+        st.window_to_session
+            .insert("0x1".to_string(), "agy:conv-1".to_string());
+        st.recent_turns.push(quota_core::models::RecordedTurn {
+            id: "turn-1".to_string(),
+            ..Default::default()
+        });
+        st.pending_turn = Some(quota_core::models::PendingTurnState {
+            conversation_id: "conv-1".to_string(),
+            ..Default::default()
+        });
+        st.cli_pools.insert(
+            "antigravity-cli".to_string(),
+            quota_core::models::SessionBucket {
+                session_key: "cli:antigravity-cli".to_string(),
+                total_spent_usd: 42.5,
+                ..Default::default()
+            },
+        );
+        for i in 0..40usize {
+            let key = format!("agy:s-{i:02}");
+            st.sessions.insert(
+                key.clone(),
+                quota_core::models::SessionBucket {
+                    session_key: key,
+                    updated_at: format!("2026-12-06T10:{:02}:00Z", i),
+                    ..Default::default()
+                },
+            );
+        }
+
+        let slim = slim_state_for_studio(st);
+        assert!(slim.cursors.is_empty());
+        assert!(slim.recent_turns.is_empty());
+        assert!(slim.pending_turn.is_none());
+        assert!(slim.window_to_session.is_empty());
+        assert_eq!(slim.sessions.len(), STUDIO_MAX_SESSIONS);
+        assert!(slim.sessions.contains_key("agy:s-39"));
+        assert!(!slim.sessions.contains_key("agy:s-00"));
+        assert_eq!(slim.cli_pools.len(), 1);
+        assert_eq!(slim.total_spent_usd, 42.5);
+        assert_eq!(slim.session_count, 12);
     }
 }

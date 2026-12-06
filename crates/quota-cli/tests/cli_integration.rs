@@ -119,6 +119,7 @@ fn status_and_apps_json_schemas_match_contract() {
     assert_eq!(status["config"]["autoPricingSync"], Value::Bool(true));
     assert_eq!(status["config"]["pricingSyncIntervalMinutes"], Value::from(1440));
     assert_eq!(status["config"]["dailyRefreshIntervalMinutes"], Value::from(60));
+    assert_eq!(status["config"]["tokenPollIntervalSeconds"], Value::from(30));
 
     let apps_out = env.cmd(&["apps", "--json"]);
     assert!(apps_out.status.success());
@@ -506,8 +507,9 @@ fn shared_per_cli_pool_and_daily_summary_and_heatmaps() {
     .unwrap();
 
     for (cid, path) in [(conv_a, &transcript_a), (conv_b, &transcript_b)] {
+        // Use turn-end "Stop" so back-to-back completed conversations are both recorded immediately
         let payload = serde_json::json!({
-            "hookEventName": "PostInvocation",
+            "hookEventName": "Stop",
             "conversationId": cid,
             "transcriptPath": path.to_string_lossy(),
             "modelName": "claude-sonnet-4.6"

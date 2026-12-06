@@ -165,6 +165,7 @@ export interface PluginConfig {
   dailySummaryHour?: number;
   dailySummaryMinute?: number;
   dailyRefreshIntervalMinutes?: number;
+  tokenPollIntervalSeconds?: number;
   components: ComponentVisibilityConfig;
 }
 

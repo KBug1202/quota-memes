@@ -1284,28 +1284,41 @@ fn storage_migrations_and_loopback_tcp_ipc() {
 fn auto_pricing_sync_guards_clamping_and_persistence() {
     let tmp_dir = make_temp_dir("auto-sync");
 
-    // 1. Defaults & clamping on load: pricing (<15 -> 15, >10080 -> 10080), daily refresh (<5 -> 5, >1440 -> 1440)
+    // 1. Defaults & clamping on load: pricing (<15 -> 15, >10080 -> 10080), daily refresh (<5 -> 5, >1440 -> 1440), token poll (<5 -> 5, >3600 -> 3600)
     let fresh_defaults = create_default_plugin_config();
     assert_eq!(fresh_defaults.pricing_sync_interval_minutes, 1440);
     assert_eq!(fresh_defaults.daily_refresh_interval_minutes, 60);
+    assert_eq!(fresh_defaults.token_poll_interval_seconds, 30);
 
     fs::write(
         tmp_dir.join("config.json"),
-        json!({ "pricingSyncIntervalMinutes": 5, "dailyRefreshIntervalMinutes": 1 }).to_string(),
+        json!({
+            "pricingSyncIntervalMinutes": 5,
+            "dailyRefreshIntervalMinutes": 1,
+            "tokenPollIntervalSeconds": 1
+        })
+        .to_string(),
     )
     .unwrap();
     let clamped_low = load_plugin_config(&tmp_dir);
     assert_eq!(clamped_low.pricing_sync_interval_minutes, 15);
     assert_eq!(clamped_low.daily_refresh_interval_minutes, 5);
+    assert_eq!(clamped_low.token_poll_interval_seconds, 5);
 
     fs::write(
         tmp_dir.join("config.json"),
-        json!({ "pricingSyncIntervalMinutes": 999999, "dailyRefreshIntervalMinutes": 999999 }).to_string(),
+        json!({
+            "pricingSyncIntervalMinutes": 999999,
+            "dailyRefreshIntervalMinutes": 999999,
+            "tokenPollIntervalSeconds": 999999
+        })
+        .to_string(),
     )
     .unwrap();
     let clamped_high = load_plugin_config(&tmp_dir);
     assert_eq!(clamped_high.pricing_sync_interval_minutes, 10_080);
     assert_eq!(clamped_high.daily_refresh_interval_minutes, 1440);
+    assert_eq!(clamped_high.token_poll_interval_seconds, 3600);
 
     let call_count = RefCell::new(0usize);
     let mock_fetcher = |_url: &str, _timeout: u64| -> Result<Value, String> {
@@ -1826,6 +1839,167 @@ fn daily_rollover_conversion_heatmap_and_eod_summary() {
     // Disabled flag suppresses all summaries
     cfg.daily_summary_enabled = false;
     assert!(check_due_daily_summary(&data_dir, &cfg, &active_item, evening2).is_none());
+
+    let _ = fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn hook_throttles_post_invocation_but_allows_stop_and_skips_clean_writes() {
+    let data_dir = make_temp_dir("hook-throttle");
+    let mut cfg = create_default_plugin_config();
+    cfg.token_poll_interval_seconds = 30;
+    cfg.inline_card_enabled = false;
+    save_plugin_config(&cfg, &data_dir).unwrap();
+
+    let conv_id = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+    let transcript_path = data_dir
+        .join("brain")
+        .join(conv_id)
+        .join(".system_generated")
+        .join("logs")
+        .join("transcript.jsonl");
+    fs::create_dir_all(transcript_path.parent().unwrap()).unwrap();
+    fs::write(
+        &transcript_path,
+        format!(
+            "{}\n",
+            json!({
+                "step_index": 1,
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon",
+                "input_tokens": 20_000,
+                "output_tokens": 5_000
+            })
+        ),
+    )
+    .unwrap();
+
+    let sent_events: RefCell<Vec<OverlayEvent>> = RefCell::new(Vec::new());
+    let sender = |ev: &OverlayEvent| {
+        sent_events.borrow_mut().push(ev.clone());
+        true
+    };
+
+    // 1. First PostInvocation runs immediately (no prior poll marker/state)
+    process_hook_event(
+        &AgyHookPayload {
+            hook_event_name: Some("PostInvocation".to_string()),
+            conversation_id: Some(conv_id.to_string()),
+            transcript_path: Some(transcript_path.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        &ProcessHookDeps {
+            data_dir: Some(data_dir.clone()),
+            skip_overlay_spawn: true,
+            skip_quota_fetch: true,
+            overlay_sender: Some(&sender),
+            enforce_poll_interval: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(sent_events.borrow().len(), 1);
+    let st1 = load_plugin_state(&data_dir);
+    assert_eq!(st1.total_input_tokens, 20_000);
+    let state_raw_after_first = fs::read_to_string(data_dir.join("state.json")).unwrap();
+
+    // 2. Append step 2 and fire PostInvocation immediately within 30s -> must be throttled
+    let mut content = fs::read_to_string(&transcript_path).unwrap();
+    content.push_str(&format!(
+        "{}\n",
+        json!({
+            "step_index": 2,
+            "source": "MODEL",
+            "status": "DONE",
+            "model": "gemini-4-neon",
+            "input_tokens": 30_000,
+            "output_tokens": 10_000
+        })
+    ));
+    fs::write(&transcript_path, content).unwrap();
+
+    process_hook_event(
+        &AgyHookPayload {
+            hook_event_name: Some("PostInvocation".to_string()),
+            conversation_id: Some(conv_id.to_string()),
+            transcript_path: Some(transcript_path.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        &ProcessHookDeps {
+            data_dir: Some(data_dir.clone()),
+            skip_overlay_spawn: true,
+            skip_quota_fetch: true,
+            overlay_sender: Some(&sender),
+            enforce_poll_interval: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(sent_events.borrow().len(), 1, "second PostInvocation within 30s should be throttled");
+    assert_eq!(
+        fs::read_to_string(data_dir.join("state.json")).unwrap(),
+        state_raw_after_first,
+        "throttled PostInvocation must not rewrite state.json"
+    );
+
+    // 3. Stop event bypasses throttle and captures step 2 immediately
+    process_hook_event(
+        &AgyHookPayload {
+            hook_event_name: Some("Stop".to_string()),
+            conversation_id: Some(conv_id.to_string()),
+            transcript_path: Some(transcript_path.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        &ProcessHookDeps {
+            data_dir: Some(data_dir.clone()),
+            skip_overlay_spawn: true,
+            skip_quota_fetch: true,
+            overlay_sender: Some(&sender),
+            enforce_poll_interval: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(sent_events.borrow().len(), 2, "Stop must bypass throttle and emit TurnDelta");
+    let st2 = load_plugin_state(&data_dir);
+    assert_eq!(st2.total_input_tokens, 50_000);
+    assert_eq!(st2.total_output_tokens, 15_000);
+
+    // 4. Another Stop with zero new deltas must NOT rewrite state.json
+    let state_mtime_before_noop = fs::metadata(data_dir.join("state.json"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let state_raw_before_noop = fs::read_to_string(data_dir.join("state.json")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+
+    process_hook_event(
+        &AgyHookPayload {
+            hook_event_name: Some("Stop".to_string()),
+            conversation_id: Some(conv_id.to_string()),
+            transcript_path: Some(transcript_path.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        &ProcessHookDeps {
+            data_dir: Some(data_dir.clone()),
+            skip_overlay_spawn: true,
+            skip_quota_fetch: true,
+            overlay_sender: Some(&sender),
+            enforce_poll_interval: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(sent_events.borrow().len(), 2);
+    assert_eq!(
+        fs::metadata(data_dir.join("state.json"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        state_mtime_before_noop,
+        "no-op Stop must not rewrite state.json"
+    );
+    assert_eq!(
+        fs::read_to_string(data_dir.join("state.json")).unwrap(),
+        state_raw_before_noop
+    );
 
     let _ = fs::remove_dir_all(&data_dir);
 }

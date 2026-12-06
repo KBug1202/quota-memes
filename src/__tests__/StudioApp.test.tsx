@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ITEMS } from '../data/defaultItems';
 import { StudioApp } from '../studio/StudioApp';
 
@@ -191,9 +191,48 @@ describe('StudioApp (Native Settings UI)', () => {
     const todayCell = screen.getByTestId(`heatmap-cell-${todayKey}`);
     expect(todayCell.style.backgroundColor).toBe('var(--heat-cost-4)');
 
-    // Verify default 1h Daily refresh interval button & manual Refresh button exist and work
+    // Verify default 30s token poll interval buttons & 1h Daily refresh interval button work
+    expect(screen.getByTestId('token-poll-interval-5')).toBeInTheDocument();
+    expect(screen.getByTestId('token-poll-interval-15')).toBeInTheDocument();
+    expect(screen.getByTestId('token-poll-interval-30')).toBeInTheDocument();
+    expect(screen.getByTestId('token-poll-interval-60')).toBeInTheDocument();
+    expect(screen.getByTestId('token-poll-interval-300')).toBeInTheDocument();
+    await user.click(screen.getByTestId('token-poll-interval-60'));
+
     expect(screen.getByTestId('daily-refresh-interval-60')).toBeInTheDocument();
     await user.click(screen.getByTestId('daily-refresh-btn'));
+
+    // Regression: external state updates while on Daily tab must NEVER invoke scrollIntoView
+    const scrollSpy = vi.fn();
+    const origScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    try {
+      act(() => {
+        window.__quotaStudioExternalUpdate?.({
+          state: {
+            accumulatedUSD: 0.5,
+            sessionCount: 5,
+            totalSpentUSD: 11.5,
+            totalInputTokens: 1000,
+            totalCacheWriteTokens: 0,
+            totalCacheReadTokens: 0,
+            totalOutputTokens: 500,
+            totalThinkingTokens: 0,
+            cursors: {},
+            pendingTurn: null,
+            recentTurns: [],
+            sessions: {},
+            cliPools: {},
+            windowToSession: {},
+            lastQuotaSnapshot: null,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      });
+      expect(scrollSpy).not.toHaveBeenCalled();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = origScrollIntoView;
+    }
   });
 
   it('filters catalog items by name (Vietnamese without diacritics & English) and clears cleanly', async () => {

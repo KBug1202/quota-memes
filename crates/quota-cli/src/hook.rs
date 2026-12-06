@@ -45,6 +45,7 @@ pub fn handle_hook() -> i32 {
             plugin_root,
             overlay_launcher: Some(&launch_overlay_if_needed),
             quota_refresher: Some(&spawn_background_quota_refresh),
+            enforce_poll_interval: true,
             ..Default::default()
         };
 

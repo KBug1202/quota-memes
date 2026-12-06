@@ -171,6 +171,7 @@ function createFallbackBootstrap(): StudioBootstrapData {
     dailySummaryHour: 22,
     dailySummaryMinute: 0,
     dailyRefreshIntervalMinutes: 60,
+    tokenPollIntervalSeconds: 30,
     components: {
       showCountBadge: true,
       showHoverRing: true,
