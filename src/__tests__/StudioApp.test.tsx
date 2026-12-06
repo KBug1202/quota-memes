@@ -1,0 +1,101 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_ITEMS } from '../data/defaultItems';
+import { StudioApp } from '../studio/StudioApp';
+
+describe('StudioApp (Native Settings UI)', () => {
+  it('renders 5 tabs, 12 cutout PNG items, pinned top-right close button, and switches VI/EN & Dark mode', async () => {
+    const user = userEvent.setup();
+    render(<StudioApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('studio-close-btn')).toBeInTheDocument();
+    });
+
+    // All 16 default items render with zero dashed borders (including 4 new real-photo cutouts)
+    expect(DEFAULT_ITEMS).toHaveLength(16);
+    for (const item of DEFAULT_ITEMS) {
+      expect(screen.getByTestId(`catalog-item-${item.id}`)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('catalog-item-brass-bullet')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-item-rtx-5090')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-item-mercedes-benz')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-item-mi-hao-hao')).toBeInTheDocument();
+    expect(document.querySelectorAll('.border-dashed')).toHaveLength(0);
+
+    // Switch language VI -> EN
+    await user.click(screen.getByTestId('studio-lang-toggle'));
+    expect(screen.getByText('Settings · Quota Memes')).toBeInTheDocument();
+    expect(screen.getAllByText('Vietnamese Pho Bowl').length).toBeGreaterThanOrEqual(2);
+
+    // Switch Theme Light -> Dark
+    await user.click(screen.getByTestId('studio-theme-toggle'));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+
+    // Open Customize & AI tab -> verify AI Prompt & Copy button
+    await user.click(screen.getByRole('tab', { name: /Customize & AI/i }));
+    expect(screen.getByTestId('copy-ai-prompt-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-prompt-textarea')).toBeInTheDocument();
+
+    // Open Sessions & Pricing tab -> verify Offline toggle, Pricing Source select & 4 manual price inputs
+    await user.click(screen.getByRole('tab', { name: /Sessions & Pricing/i }));
+    expect(screen.getByTestId('toggle-offline-pricing')).toBeInTheDocument();
+    expect(screen.getByTestId('pricing-source-select')).toBeInTheDocument();
+    expect(screen.getByTestId('manual-price-in')).toBeInTheDocument();
+    expect(screen.getByTestId('manual-price-cache-write')).toBeInTheDocument();
+    expect(screen.getByTestId('manual-price-cache-read')).toBeInTheDocument();
+    expect(screen.getByTestId('manual-price-out')).toBeInTheDocument();
+
+    // Open Audio tab -> verify 4 built-in Sound Bundles, 4 isolated channels, custom bundle creation & silent fallback
+    await user.click(screen.getByRole('tab', { name: /Audio/i }));
+    expect(screen.getByTestId('sound-bundle-water')).toBeInTheDocument();
+    expect(screen.getByTestId('sound-bundle-wood-paper')).toBeInTheDocument();
+    expect(screen.getByTestId('sound-bundle-arcade-8bit')).toBeInTheDocument();
+    expect(screen.getByTestId('sound-bundle-minimal')).toBeInTheDocument();
+    expect(screen.getByTestId('preview-sound-bundle-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('bundle-channel-ui')).toBeInTheDocument();
+    expect(screen.getByTestId('bundle-channel-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('bundle-channel-stamp')).toBeInTheDocument();
+    expect(screen.getByTestId('bundle-channel-bounce')).toBeInTheDocument();
+
+    // Create custom bundle -> verify silent fallback default -> switch back to water
+    await user.type(screen.getByTestId('new-sound-bundle-input'), 'Rainy Night');
+    await user.click(screen.getByTestId('create-sound-bundle-btn'));
+    const fallbackSelect = screen.getByTestId('custom-bundle-fallback-select') as HTMLSelectElement;
+    expect(fallbackSelect.value).toBe('silent');
+
+    await user.click(screen.getByTestId('sound-bundle-water'));
+    expect(screen.queryByTestId('custom-bundle-fallback-select')).not.toBeInTheDocument();
+
+    // Open Policy tab -> verify full policy panel, offline toggle & network transparency rows
+    await user.click(screen.getByRole('tab', { name: /Policy/i }));
+    expect(screen.getByTestId('policy-tab-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-toggle-offline')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-network-row-0')).toBeInTheDocument();
+    expect(screen.getByTestId('policy-network-row-3')).toBeInTheDocument();
+
+    // Verify bidirectional external update pushes into StudioApp cleanly (including hiddenIcons)
+    await new Promise((r) => setTimeout(r, 380));
+    act(() => {
+      window.__quotaStudioExternalUpdate?.({
+        overlayRunning: true,
+        config: {
+          theme: 'light',
+          language: 'vi',
+          hiddenIcons: { 'agy:test-1': 'kitty · agy' },
+        } as never,
+      });
+    });
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+    expect(screen.getByText('Cài đặt · Xưởng Quota')).toBeInTheDocument();
+
+    // Open Display tab -> verify hidden icon shows up and can be restored individually
+    await user.click(screen.getByRole('tab', { name: /Hiển thị/i }));
+    expect(screen.getByTestId('hidden-icons-panel')).toBeInTheDocument();
+    const restoreBtn = screen.getByTestId('restore-icon-agy:test-1');
+    expect(restoreBtn).toBeInTheDocument();
+    await user.click(restoreBtn);
+    expect(screen.queryByTestId('restore-icon-agy:test-1')).not.toBeInTheDocument();
+  });
+});

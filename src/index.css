@@ -1,0 +1,33 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@import "./styles/tokens.css";
+@import "./styles/materials.css";
+
+@layer base {
+  html {
+    font-size: calc(16px * var(--ui-scale, 1));
+    font-family: var(--font-sans);
+    background-color: var(--bg-stage-deep);
+    color: var(--ink-primary);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-stage-deep);
+    color: var(--ink-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"]:not(:disabled),
+  [role="tab"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  *:focus-visible {
+    outline: 2.5px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}

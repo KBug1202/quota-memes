@@ -1,0 +1,25 @@
+{
+  "quota-memes-tracker": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./bin/hook.mjs",
+        "timeout": 10
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./bin/hook.mjs",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./bin/hook.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -1,0 +1,214 @@
+import { DEFAULT_ITEMS } from '../data/defaultItems';
+import { cloneSnapshotModels, SNAPSHOT_UPDATED_AT } from '../data/pricingSnapshot';
+import { normalizeAudioBundles } from '../engine/soundBundles';
+import type {
+  PluginConfig,
+  PluginState,
+  UsageQuotaSnapshot,
+} from '../engine/cliAdapters/types';
+import {
+  DEFAULT_VND_RATE,
+  type CatalogItem,
+  type PricingSyncResult,
+} from '../types/models';
+
+export interface StudioBootstrapData {
+  config: PluginConfig;
+  state: PluginState;
+  customItems: CatalogItem[];
+  overlayRunning: boolean;
+}
+
+export interface StudioBridgeResponse<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+}
+
+type PendingResolver = {
+  resolve: (val: unknown) => void;
+  reject: (err: Error) => void;
+};
+
+declare global {
+  interface Window {
+    __quotaStudioResolve?: (id: string, response: StudioBridgeResponse) => void;
+    __quotaStudioExternalUpdate?: (patch: Partial<StudioBootstrapData>) => void;
+    webkit?: {
+      messageHandlers?: {
+        quotaBridge?: {
+          postMessage: (msg: unknown) => void;
+        };
+      };
+    };
+  }
+}
+
+const pendingMap = new Map<string, PendingResolver>();
+const externalListeners = new Set<(patch: Partial<StudioBootstrapData>) => void>();
+let seq = 1;
+
+if (typeof window !== 'undefined') {
+  window.__quotaStudioResolve = (id: string, response: StudioBridgeResponse) => {
+    const entry = pendingMap.get(id);
+    if (!entry) return;
+    pendingMap.delete(id);
+    if (response.ok) {
+      entry.resolve(response.data);
+    } else {
+      entry.reject(new Error(response.error || 'Studio bridge error'));
+    }
+  };
+  window.__quotaStudioExternalUpdate = (patch: Partial<StudioBootstrapData>) => {
+    for (const cb of externalListeners) {
+      try {
+        cb(patch);
+      } catch {
+        // ignore listener errors
+      }
+    }
+  };
+}
+
+export function subscribeStudioExternalUpdate(
+  cb: (patch: Partial<StudioBootstrapData>) => void,
+): () => void {
+  externalListeners.add(cb);
+  return () => {
+    externalListeners.delete(cb);
+  };
+}
+
+export function isNativeStudioBridgeAvailable(): boolean {
+  return Boolean(
+    typeof window !== 'undefined' &&
+      window.webkit?.messageHandlers?.quotaBridge?.postMessage,
+  );
+}
+
+export function invokeStudioBridge<T = unknown>(
+  action: string,
+  payload: Record<string, unknown> = {},
+): Promise<T> {
+  if (!isNativeStudioBridgeAvailable()) {
+    return fallbackBridgeCall<T>(action, payload);
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const id = `req_${seq++}_${Date.now()}`;
+    pendingMap.set(id, {
+      resolve: (v) => resolve(v as T),
+      reject,
+    });
+    window.setTimeout(() => {
+      if (pendingMap.has(id)) {
+        pendingMap.delete(id);
+        reject(new Error(`Bridge timeout: ${action}`));
+      }
+    }, 10_000);
+
+    window.webkit!.messageHandlers!.quotaBridge!.postMessage({
+      id,
+      action,
+      payload,
+    });
+  });
+}
+
+function createFallbackBootstrap(): StudioBootstrapData {
+  const config: PluginConfig = {
+    selectedItemId: DEFAULT_ITEMS.find((i) => i.id === 'pho-viet')?.id ?? DEFAULT_ITEMS[0].id,
+    currency: 'USD',
+    vndRate: DEFAULT_VND_RATE,
+    bundleThreshold: 10,
+    audio: normalizeAudioBundles({
+      muted: false,
+      masterVolume: 70,
+      enableUiTactile: true,
+      enableProgressAndStamp: false,
+      enableRainBounce: true,
+      timbre: 'water',
+    }),
+    theme: 'light',
+    language: 'vi',
+    uiScale: 1,
+    reducedFx: false,
+    pricingLocked: false,
+    offlineManualPricing: false,
+    pricingSourceId: 'auto',
+    pricingModels: cloneSnapshotModels(),
+    lastPricingSyncAt: SNAPSHOT_UPDATED_AT,
+    lastPricingSource: 'litellm-snapshot',
+    modelOverrides: {},
+    overlayAutoStart: true,
+    alwaysShowIcon: false,
+    inlineCardEnabled: false,
+    includeSubagents: true,
+    showCountBadge: true,
+    fallDistancePx: 0,
+    defaultIconAnchor: { relX: 0.93, relY: 0.88 },
+    windowIconOffsets: {},
+    hiddenIcons: {},
+    components: {
+      showCountBadge: true,
+      showHoverRing: true,
+      showFadedBase: true,
+      showRainEffect: true,
+      showQuickPopupAudio: true,
+      showQuickPopupFall: true,
+      showQuickPopupItems: true,
+      showStudioActiveBar: true,
+      showStudioQuotaCard: true,
+      iconSizePx: 64,
+      iconOpacity: 100,
+    },
+  };
+  const state: PluginState = {
+    accumulatedUSD: 0,
+    sessionCount: 0,
+    totalSpentUSD: 0,
+    totalInputTokens: 0,
+    totalCacheWriteTokens: 0,
+    totalCacheReadTokens: 0,
+    totalOutputTokens: 0,
+    totalThinkingTokens: 0,
+    cursors: {},
+    pendingTurn: null,
+    recentTurns: [],
+    sessions: {},
+    windowToSession: {},
+    lastQuotaSnapshot: null,
+    updatedAt: new Date().toISOString(),
+  };
+  return {
+    config,
+    state,
+    customItems: [],
+    overlayRunning: false,
+  };
+}
+
+async function fallbackBridgeCall<T>(
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<T> {
+  if (action === 'getInitialData') {
+    return createFallbackBootstrap() as T;
+  }
+  if (action === 'overlayStatus') {
+    return { running: false } as T;
+  }
+  if (action === 'refreshQuota') {
+    return { quota: null as UsageQuotaSnapshot | null } as T;
+  }
+  if (action === 'syncOpenRouter') {
+    const res: PricingSyncResult = {
+      status: 'offline-fallback',
+      models: cloneSnapshotModels(),
+      diffs: [],
+      syncedAt: new Date().toISOString(),
+    };
+    return res as T;
+  }
+  return payload as T;
+}

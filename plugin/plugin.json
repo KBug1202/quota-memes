@@ -1,0 +1,6 @@
+{
+  "name": "quota-memes",
+  "displayName": "Xưởng Quy Đổi Token",
+  "version": "1.0.0",
+  "description": "Đọc số token thực tế trên phiên Antigravity CLI, quy đổi thành vật phẩm đời thực qua thẻ inline CLI, Native Wayland/Hyprland HUD Overlay, mưa vật lý 2D và âm thanh xúc giác."
+}

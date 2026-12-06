@@ -1,0 +1,70 @@
+:root {
+  color-scheme: light dark;
+  accent-color: #D4A548;
+  --ui-scale: 1;
+
+  --font-display: 'Baloo 2', 'Quicksand', 'Trebuchet MS', system-ui, sans-serif;
+  --font-sans: 'Nunito', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, monospace;
+
+  --bg-stage-deep: #1C1712;
+  --bg-stage-surface: #251F18;
+  --bg-stage-elevated: #2F271E;
+
+  --paper-cream: #FFFCF5;
+  --paper-ivory: #F7F0E0;
+  --paper-parchment: #EDE1C9;
+  --paper-gold-tint: #FFF5D6;
+
+  --ink-primary: #241C14;
+  --ink-secondary: #584836;
+  --ink-muted: #786753;
+  --ink-hairline: #CFC0A6;
+  --text-on-stage: #FFF9EB;
+
+  --gold-bright: #F7DA7E;
+  --gold-main: #E5B33A;
+  --gold-deep: #C48A1E;
+  --gold-text: #8F5E08;
+  --border-gold: #D4A548;
+  --border-brass: #CBBBA0;
+
+  --jade-fill: #1F8260;        --jade-paper: #E3F5EC;       --jade-ink: #145940;
+  --vermilion-fill: #C93B2B;   --vermilion-paper: #FDECE8;  --vermilion-ink: #8F2318;
+  --sky-fill: #256FA8;         --sky-paper: #E5F2FB;        --sky-ink: #194E78;
+
+  --paper-shadow-xs: 2px 2px 0px #241C14;
+  --paper-shadow-sm: 3px 3px 0px #241C14;
+  --paper-shadow-md: 4px 4px 0px #241C14;
+  --paper-shadow-lg: 6px 6px 0px #241C14;
+  --focus-ring: #D98A00;
+}
+
+:root[data-theme="dark"] {
+  --bg-stage-deep: #0B0908;
+  --bg-stage-surface: #161310;
+  --bg-stage-elevated: #231E18;
+
+  --paper-cream: #1A1612;
+  --paper-ivory: #231E18;
+  --paper-parchment: #13100D;
+  --paper-gold-tint: #282114;
+
+  --ink-primary: #F4EDE0;
+  --ink-secondary: #C6B9A4;
+  --ink-muted: #988B77;
+  --ink-hairline: #3F3528;
+
+  --gold-text: #F3CA68;
+  --border-brass: #5A4A35;
+  --border-gold: #D4A548;
+
+  --jade-fill: #1B7A59;        --jade-paper: #132E24;       --jade-ink: #4ED1A0;
+  --vermilion-fill: #C93B2B;   --vermilion-paper: #351715;  --vermilion-ink: #F87171;
+  --sky-fill: #256FA8;         --sky-paper: #13263A;        --sky-ink: #7DD3FC;
+
+  --paper-shadow-xs: 2px 2px 0px #070605;
+  --paper-shadow-sm: 3px 3px 0px #070605;
+  --paper-shadow-md: 4px 4px 0px #070605;
+  --paper-shadow-lg: 6px 6px 0px #070605;
+}

@@ -1,0 +1,432 @@
+/* ============================================================================
+ * Cel-Shaded Paper Craft Materials — Zero-blur, GPU-only gradients & ink
+ * ============================================================================ */
+
+/* Preserve dark ink contrast on solid gold surfaces across Light & Dark mode */
+[data-keep-ink],
+[data-keep-ink] * {
+  color: #241C14;
+}
+
+[data-keep-ink-secondary] {
+  color: #5C3B04;
+}
+
+/* Numeric stability */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Display typography */
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* GPU paper craft texture (pure multi-stop radial/linear gradients) */
+.anime-paper-surface {
+  background-color: var(--paper-cream);
+  background-image:
+    radial-gradient(circle at 14% 18%, rgba(229, 179, 58, 0.08) 0%, transparent 44%),
+    radial-gradient(circle at 86% 82%, rgba(196, 138, 30, 0.07) 0%, transparent 48%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(207, 192, 166, 0.07) 0px,
+      rgba(207, 192, 166, 0.07) 1px,
+      transparent 1px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, var(--paper-cream) 0%, var(--paper-ivory) 100%);
+}
+
+:root[data-theme="dark"] .anime-paper-surface {
+  background-color: var(--paper-cream);
+  background-image:
+    radial-gradient(circle at 14% 18%, rgba(212, 165, 72, 0.07) 0%, transparent 44%),
+    radial-gradient(circle at 86% 82%, rgba(90, 74, 53, 0.14) 0%, transparent 48%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(90, 74, 53, 0.09) 0px,
+      rgba(90, 74, 53, 0.09) 1px,
+      transparent 1px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, var(--paper-cream) 0%, var(--paper-ivory) 100%);
+}
+
+/* Stitched / hairline inner thread frame */
+.paper-inner-thread {
+  position: relative;
+}
+
+.paper-inner-thread::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--ink-hairline);
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 14x14px Paper Corner Fold */
+.corner-fold {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+/* Rotated diamond accent */
+.diamond-ornament {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background-color: var(--gold-main);
+  border: 1.5px solid #241C14;
+  flex-shrink: 0;
+}
+
+/* Gold Foil Emboss display heading (zero blur) */
+.gold-foil-emboss {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  color: var(--gold-bright);
+  text-shadow:
+    1px 1px 0px #241C14,
+    2px 2px 0px #5C3B04,
+    -1px -1px 0px #241C14,
+    1px -1px 0px #241C14,
+    -1px 1px 0px #241C14;
+}
+
+/* 3-Band Cel-Shaded Paper Button + Sheen */
+.btn-3band {
+  position: relative;
+  overflow: hidden;
+  border: 2px solid #241C14;
+  box-shadow: var(--paper-shadow-sm);
+  transition:
+    transform 120ms cubic-bezier(0.22, 1.4, 0.36, 1),
+    box-shadow 120ms cubic-bezier(0.22, 1.4, 0.36, 1),
+    background-color 120ms ease;
+}
+
+:root[data-theme="dark"] .btn-3band {
+  border-color: var(--border-brass);
+}
+
+.btn-3band:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--paper-shadow-md);
+}
+
+.btn-3band:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #241C14;
+}
+
+:root[data-theme="dark"] .btn-3band:active:not(:disabled) {
+  box-shadow: 1px 1px 0px #070605;
+}
+
+.btn-3band:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.btn-3band-gold {
+  background: linear-gradient(
+    180deg,
+    #F9E396 0%,
+    #F9E396 24%,
+    #E5B33A 24%,
+    #E5B33A 78%,
+    #C48A1E 78%,
+    #C48A1E 100%
+  );
+  border-color: #241C14 !important;
+}
+
+.btn-3band-jade {
+  color: #FFFCF5;
+  background: linear-gradient(
+    180deg,
+    #35A57E 0%,
+    #35A57E 24%,
+    #1F8260 24%,
+    #1F8260 78%,
+    #145940 78%,
+    #145940 100%
+  );
+}
+
+.btn-3band-vermilion {
+  color: #FFFCF5;
+  background: linear-gradient(
+    180deg,
+    #E45848 0%,
+    #E45848 24%,
+    #C93B2B 24%,
+    #C93B2B 78%,
+    #8F2318 78%,
+    #8F2318 100%
+  );
+}
+
+.btn-3band-paper {
+  color: var(--ink-primary);
+  background: linear-gradient(
+    180deg,
+    var(--paper-cream) 0%,
+    var(--paper-cream) 28%,
+    var(--paper-ivory) 28%,
+    var(--paper-ivory) 82%,
+    var(--paper-parchment) 82%,
+    var(--paper-parchment) 100%
+  );
+}
+
+.btn-3band-lacquer {
+  color: #FFF9EB;
+  background: linear-gradient(
+    180deg,
+    #3A3025 0%,
+    #3A3025 24%,
+    #251F18 24%,
+    #251F18 78%,
+    #14100C 78%,
+    #14100C 100%
+  );
+}
+
+/* Specular diagonal sheen strip inside .btn-3band */
+.btn-sheen {
+  position: relative;
+}
+
+.btn-sheen::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  left: -45%;
+  width: 32%;
+  height: 140%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 252, 245, 0.34) 50%,
+    transparent 100%
+  );
+  transform: skewX(-22deg);
+  pointer-events: none;
+  transition: left 360ms ease;
+}
+
+.btn-sheen:hover:not(:disabled)::after {
+  left: 120%;
+}
+
+/* Cartoon Item Card with #18181B ink border and solid 6px extrusion */
+.cartoon-card {
+  position: relative;
+  background-color: var(--paper-cream);
+  border: 2.5px solid #18181B;
+  box-shadow: 0px 6px 0px #18181B;
+  transition:
+    transform 130ms cubic-bezier(0.22, 1.4, 0.36, 1),
+    box-shadow 130ms cubic-bezier(0.22, 1.4, 0.36, 1),
+    background-color 130ms ease;
+}
+
+.cartoon-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0px 8px 0px #18181B;
+}
+
+.cartoon-card:active {
+  transform: translateY(3px);
+  box-shadow: 0px 3px 0px #18181B;
+}
+
+/* Ben-Day halftone pattern when card is selected */
+.cartoon-card-selected {
+  background-color: #D7EFE3;
+  background-image: radial-gradient(circle, rgba(31, 130, 96, 0.24) 1.4px, transparent 1.4px);
+  background-size: 7px 7px;
+  border-color: #18181B;
+  box-shadow: 0px 6px 0px #18181B;
+}
+
+:root[data-theme="dark"] .cartoon-card-selected {
+  background-color: #181410;
+  background-image: radial-gradient(circle, rgba(229, 179, 58, 0.28) 1.4px, transparent 1.4px);
+  background-size: 7px 7px;
+  border-color: var(--border-gold);
+  box-shadow: 0px 6px 0px #070605;
+}
+
+/* HUD Overshoot Stamp & Gold Cut Shimmer Animations */
+@keyframes hudOvershootStamp {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.12) rotate(-2deg);
+  }
+  68% {
+    transform: scale(0.96) rotate(1deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.hud-overshoot-stamp {
+  animation: hudOvershootStamp 420ms cubic-bezier(0.22, 1.5, 0.36, 1);
+}
+
+@keyframes goldCutShimmer {
+  0% {
+    background-position: -100% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.gold-cut-shimmer {
+  background: linear-gradient(
+    90deg,
+    #C48A1E 0%,
+    #F7DA7E 35%,
+    #FFFCF5 50%,
+    #F7DA7E 65%,
+    #C48A1E 100%
+  );
+  background-size: 200% 100%;
+  animation: goldCutShimmer 1.6s linear infinite;
+}
+
+/* Panel, Modal, Badge, Input & Slider cel-shaded ink/brass frames */
+.paper-panel-frame {
+  border: 2px solid #241C14;
+  box-shadow: var(--paper-shadow-md);
+}
+
+:root[data-theme="dark"] .paper-panel-frame {
+  border-color: var(--border-brass);
+}
+
+.paper-modal-frame {
+  border: 2.5px solid #241C14;
+  box-shadow: var(--paper-shadow-lg);
+}
+
+:root[data-theme="dark"] .paper-modal-frame {
+  border-color: var(--border-brass);
+}
+
+.paper-badge-frame {
+  border: 1.5px solid #241C14;
+  box-shadow: var(--paper-shadow-xs);
+}
+
+:root[data-theme="dark"] .paper-badge-frame {
+  border-color: var(--border-brass);
+}
+
+.paper-tablist-frame {
+  border: 2px solid #241C14;
+  background-color: var(--paper-parchment);
+}
+
+:root[data-theme="dark"] .paper-tablist-frame {
+  border-color: var(--border-brass);
+}
+
+.paper-input-frame {
+  border: 2px solid #241C14;
+  background-color: var(--paper-cream);
+  color: var(--ink-primary);
+  box-shadow: var(--paper-shadow-xs);
+  transition: border-color 120ms ease;
+}
+
+:root[data-theme="dark"] .paper-input-frame {
+  border-color: var(--border-brass);
+}
+
+.paper-input-frame:hover:not(:focus-within) {
+  border-color: var(--border-gold);
+}
+
+.paper-input-frame:focus-within {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Cel-Shaded Range Slider */
+.paper-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background-color: var(--paper-parchment);
+  border: 2px solid #241C14;
+  outline: none;
+}
+
+:root[data-theme="dark"] .paper-slider {
+  border-color: var(--border-brass);
+}
+
+.paper-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #F7DA7E 0%, #E5B33A 60%, #C48A1E 100%);
+  border: 2px solid #241C14;
+  box-shadow: 2px 2px 0px #241C14;
+  cursor: pointer;
+}
+
+.paper-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #F7DA7E 0%, #E5B33A 60%, #C48A1E 100%);
+  border: 2px solid #241C14;
+  box-shadow: 2px 2px 0px #241C14;
+  cursor: pointer;
+}
+
+/* Reduced Effects Mode */
+:root.reduced-fx .btn-sheen::after {
+  display: none;
+}
+
+:root.reduced-fx .btn-3band,
+:root.reduced-fx .cartoon-card {
+  transition: none;
+}
+
+:root.reduced-fx .btn-3band:hover:not(:disabled),
+:root.reduced-fx .btn-3band:active:not(:disabled),
+:root.reduced-fx .cartoon-card:hover,
+:root.reduced-fx .cartoon-card:active {
+  transform: none;
+}
+
+:root.reduced-fx .hud-overshoot-stamp,
+:root.reduced-fx .gold-cut-shimmer {
+  animation: none;
+}
