@@ -29,6 +29,8 @@ use wry::WebViewBuilder;
 use tao::platform::unix::WindowExtUnix;
 #[cfg(target_os = "linux")]
 use wry::WebViewBuilderExtUnix;
+#[cfg(target_os = "windows")]
+use wry::WebViewBuilderExtWindows;
 
 const BRIDGE_COMPAT_SHIM: &str = r#"
 (function () {

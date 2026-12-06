@@ -667,8 +667,12 @@ fn sound_bundles_legacy_migration_without_cross_bundle_bleed() {
     assert!(is_built_in_bundle_id("water"));
     assert!(!is_built_in_bundle_id("custom-pack-1234"));
 
+    let sample_wav = std::env::temp_dir()
+        .join("boing.wav")
+        .to_string_lossy()
+        .into_owned();
     let mut legacy_sounds = BTreeMap::new();
-    legacy_sounds.insert(SoundChannel::Bounce, "/tmp/boing.wav".to_string());
+    legacy_sounds.insert(SoundChannel::Bounce, sample_wav.clone());
     let mut legacy_names = BTreeMap::new();
     legacy_names.insert(SoundChannel::Bounce, "boing.wav".to_string());
 
@@ -685,7 +689,7 @@ fn sound_bundles_legacy_migration_without_cross_bundle_bleed() {
     let bundles = normalized.sound_bundles.as_ref().unwrap();
     assert_eq!(
         bundles["arcade-8bit"].custom_files.get(&SoundChannel::Bounce).map(|s| s.as_str()),
-        Some("/tmp/boing.wav")
+        Some(sample_wav.as_str())
     );
     // Must NOT bleed into water bundle
     assert!(bundles["water"].custom_files.is_empty());
@@ -1252,9 +1256,13 @@ fn storage_migrations_and_loopback_tcp_ipc() {
     let prev_home = std::env::var("QUOTA_MEMES_HOME").ok();
     let prev_pd = std::env::var("PLUGIN_DATA").ok();
     std::env::remove_var("QUOTA_MEMES_HOME");
-    std::env::set_var("PLUGIN_DATA", "/tmp/should-be-ignored-plugin-data");
+    let ignored_plugin_data = std::env::temp_dir()
+        .join("should-be-ignored-plugin-data")
+        .to_string_lossy()
+        .into_owned();
+    std::env::set_var("PLUGIN_DATA", &ignored_plugin_data);
     let resolved = get_data_dir();
-    assert_ne!(resolved.to_string_lossy(), "/tmp/should-be-ignored-plugin-data");
+    assert_ne!(resolved.to_string_lossy(), ignored_plugin_data.as_str());
     assert!(resolved.to_string_lossy().contains("quota-memes"));
     if let Some(v) = prev_home {
         std::env::set_var("QUOTA_MEMES_HOME", v);

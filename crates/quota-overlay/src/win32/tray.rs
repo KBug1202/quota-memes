@@ -2,7 +2,7 @@ use quota_core::i18n::item_name;
 use quota_core::models::{CurrencyCode, DailySummaryPayload, LanguageCode};
 use quota_core::pricing_math::{format_compact_tokens, format_money};
 use windows::core::{PCWSTR, w};
-use windows::Win32::Foundation::{HINSTANCE, HWND, POINT};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HINSTANCE, HWND, POINT};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
@@ -123,13 +123,14 @@ pub fn show_daily_summary_balloon(
 pub fn is_windows_startup_enabled() -> bool {
     unsafe {
         let mut hkey = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_REG_SUBKEY, Some(0), KEY_READ, &mut hkey).is_err()
+        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_REG_SUBKEY, Some(0), KEY_READ, &mut hkey)
+            != ERROR_SUCCESS
         {
             return false;
         }
         let mut size = 0u32;
         let exists = RegQueryValueExW(hkey, RUN_VALUE_NAME, None, None, None, Some(&mut size))
-            .is_ok();
+            == ERROR_SUCCESS;
         let _ = RegCloseKey(hkey);
         exists
     }
@@ -144,8 +145,7 @@ pub fn set_windows_startup_enabled(enable: bool) {
             Some(0),
             KEY_WRITE,
             &mut hkey,
-        )
-        .is_err()
+        ) != ERROR_SUCCESS
         {
             return;
         }

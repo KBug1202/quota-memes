@@ -3,10 +3,10 @@ pub mod tray;
 
 use crate::physics::{plan_batches, spawn_particle, step_particles, RainParticle};
 use crate::state::{clamp_anchor, OverlayAction, OverlayDaemonState, PINNED_DESKTOP_ADDR};
-use crate::windows::render::{
+use crate::win32::render::{
     present_pixmap_to_layered_window, render_icon_pixmap, render_rain_pixmap, WinSpriteCache,
 };
-use crate::windows::tray::{
+use crate::win32::tray::{
     add_tray_icon, is_windows_startup_enabled, remove_tray_icon, set_windows_startup_enabled,
     show_daily_summary_balloon, show_tray_context_menu, to_wide, CMD_TRAY_OPEN_STUDIO,
     CMD_TRAY_QUIT, CMD_TRAY_SYNC_PRICES, CMD_TRAY_TEST_RAIN, CMD_TRAY_TOGGLE_MUTE,
@@ -32,16 +32,17 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostQuitMessage,
-    RegisterClassW, ReleaseCapture, SetCapture, SetForegroundWindow, SetTimer, ShowWindow,
-    TrackPopupMenu, TranslateMessage, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
-    MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu, TranslateMessage,
+    MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SM_CXSCREEN, SM_CYSCREEN,
+    SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_COMMAND,
+    WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1073,7 +1074,7 @@ pub fn run() {
 
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let hinstance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+        let hinstance = HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0);
 
         let _ = RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(controller_wnd_proc),

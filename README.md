@@ -9,8 +9,8 @@
 *Local-First for **Windows 11 / 10** and **Linux (Hyprland / Wayland)** — zero web server, zero telemetry, zero code upload. Public model token prices auto-sync from `models.dev` / `OpenRouter` / `LiteLLM` (toggle **Offline Mode** anytime to block 100% of network requests).*
 
 [![GitHub Stars](https://img.shields.io/github/stars/KBug16507/quota-memes?style=for-the-badge&logo=github&color=E5B33A)](https://github.com/KBug16507/quota-memes)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%2011%2F10%20%7C%20Linux-1F8260?style=for-the-badge)](#quick-start)
-[![Local-First](https://img.shields.io/badge/Privacy-Local--First%20%7C%20Zero%20Telemetry-256FA8?style=for-the-badge)](./PRIVACY.md)
+[![Download Windows Setup](https://img.shields.io/badge/Download-Windows%20Setup%20(.exe)-1F8260?style=for-the-badge&logo=windows)](https://github.com/KBug16507/quota-memes/releases/latest/download/QuotaMemes-Setup-Windows.exe)
+[![Download Windows Portable](https://img.shields.io/badge/Download-Windows%20Portable%20(.zip)-256FA8?style=for-the-badge)](https://github.com/KBug16507/quota-memes/releases/latest/download/QuotaMemes-Windows-Portable.zip)
 [![License: MIT](https://img.shields.io/badge/License-MIT-241C14?style=for-the-badge)](./LICENSE)
 
 </div>
@@ -64,10 +64,10 @@
 - **Continuous Auto-Updating Model Pricing**: Automatically refreshes model token rates from `models.dev`, `OpenRouter`, and `LiteLLM` on a configurable schedule (`15m`–`24h`, default `6h`) and discovers newly released models on first use — while respecting **Offline Mode** (blocks 100% of network calls) and never overwriting manual overrides.
 - **End-of-Day Summary & GitHub-Style Contribution Heatmap**: View daily, monthly, and yearly token density heatmaps (5 intensity levels, toggle between **Tokens** and **Cost/Items**), lossless live conversion into your selected item, streaks, automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
 
-### Windows 11 / 10 (One-Click — Recommended for Everyone)
+### Windows 11 / 10 (Recommended for Everyone)
 
-1. Download **`QuotaMemes-Setup-Windows.exe`** (or **`QuotaMemes-Windows-Portable.zip`**) from **GitHub Releases**.
-2. Run the installer (no Administrator prompt required) — it creates **Desktop** & **Start Menu** shortcuts and optionally starts quietly in your **System Tray** when Windows boots.
+1. Download [**`QuotaMemes-Setup-Windows.exe`**](https://github.com/KBug16507/quota-memes/releases/latest/download/QuotaMemes-Setup-Windows.exe) (installer, no Admin required) or [**`QuotaMemes-Windows-Portable.zip`**](https://github.com/KBug16507/quota-memes/releases/latest/download/QuotaMemes-Windows-Portable.zip) (extract & run) from [**GitHub Releases**](https://github.com/KBug16507/quota-memes/releases/latest).
+2. Run the installer — it creates **Desktop** & **Start Menu** shortcuts and optionally starts quietly in your **System Tray** when Windows boots.
 3. **Double-click `Quota Memes`** on your Desktop (or click the **System Tray** icon) to open Settings Studio anytime!
 
 *(Or build from source on Windows with [Rust](https://rustup.rs/)):*
