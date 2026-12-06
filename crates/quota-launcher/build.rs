@@ -8,7 +8,7 @@ fn main() {
         if icon_path.is_file() {
             res.set_icon("../../assets/icon.ico");
         }
-        res.set("FileDescription", "Quota Memes — AI Token Overlay");
+        res.set("FileDescription", "Quota Memes - AI Token Overlay");
         res.set("ProductName", "Quota Memes");
         if let Err(err) = res.compile() {
             println!("cargo:warning=winresource compile failed: {}", err);

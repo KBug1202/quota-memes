@@ -1074,7 +1074,7 @@ pub fn run() {
 
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let hinstance = HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0);
+        let hinstance = HINSTANCE(GetModuleHandleW(PCWSTR::null()).unwrap_or_default().0);
 
         let _ = RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(controller_wnd_proc),

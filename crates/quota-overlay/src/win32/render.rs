@@ -4,8 +4,8 @@ use quota_core::models::{CatalogItem, ComponentVisibilityConfig};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use tiny_skia::{
-    ClipMask, Color, FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapPaint, Rect,
-    Stroke, Transform,
+    Color, FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke,
+    Transform,
 };
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::Gdi::{
@@ -234,27 +234,15 @@ pub fn render_icon_pixmap(
 
         let clip_h = art_f * fill_ratio.clamp(0.0, 0.9999);
         if clip_h > 0.5 {
-            if let Some(mut mask) = ClipMask::new() {
-                if let Some(rect) = Rect::from_xywh(-half, half - clip_h, art_f, clip_h) {
-                    let clip_path = PathBuilder::from_rect(rect);
-                    mask.set_path(
-                        win_size,
-                        win_size,
-                        &clip_path,
-                        FillRule::Winding,
-                        true,
-                    );
-                    // Transform the clip rect manually into window coordinates
-                    let top_left = Rect::from_xywh(
-                        cx - half * scale,
-                        cy + (half - clip_h) * scale,
-                        art_f * scale,
-                        clip_h * scale,
-                    );
-                    if let Some(tr) = top_left {
-                        let tp = PathBuilder::from_rect(tr);
-                        mask.set_path(win_size, win_size, &tp, FillRule::Winding, true);
-                    }
+            if let Some(mut mask) = Mask::new(win_size, win_size) {
+                if let Some(tr) = Rect::from_xywh(
+                    cx - half * scale,
+                    cy + (half - clip_h) * scale,
+                    art_f * scale,
+                    clip_h * scale,
+                ) {
+                    let tp = PathBuilder::from_rect(tr);
+                    mask.fill_path(&tp, FillRule::Winding, true, Transform::identity());
                     let paint = PixmapPaint {
                         opacity,
                         quality: FilterQuality::Bilinear,
