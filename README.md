@@ -61,7 +61,7 @@
 ### Key Highlights
 - **One-Click Windows Experience**: Double-click **`QuotaMemes.exe`** (or install via **`QuotaMemes-Setup-Windows.exe`** — no Admin/UAC needed) to launch the per-window overlay + **Windows System Tray** + Settings Studio with zero terminal windows.
 - **Shared Per-CLI Quota Pooling (Default)**: All agents, subagents, `/swarm` workers, and sessions inside the same CLI (`Antigravity CLI`, `Claude Code`, `Codex`, `Gemini CLI`) pool into one unified quota counter on every window of that CLI, with a 1-click switch to inspect per-session details.
-- **Continuous Auto-Updating Model Pricing**: Automatically refreshes model token rates from `models.dev`, `OpenRouter`, and `LiteLLM` on a configurable schedule (`15m`–`24h`, default `6h`) and discovers newly released models on first use — while respecting **Offline Mode** (blocks 100% of network calls) and never overwriting manual overrides.
+- **Continuous Auto-Updating Model Pricing**: Automatically refreshes model token rates from `models.dev`, `OpenRouter`, and `LiteLLM` on a configurable schedule (`15m`–`24h`, default `24h`) and discovers newly released models on first use — while respecting **Offline Mode** (blocks 100% of network calls) and never overwriting manual overrides.
 - **End-of-Day Summary & GitHub-Style Contribution Heatmap**: View daily, monthly, and yearly token density heatmaps (5 intensity levels, toggle between **Tokens** and **Cost/Items**), lossless live conversion into your selected item, streaks, automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
 
 ### Windows 11 / 10 (Recommended for Everyone)
@@ -116,7 +116,7 @@ Quota Memes is **local-first** (**not 100% offline by default**): your prompts, 
 
 | Endpoint / Action | Purpose | When It Runs | How to Disable |
 | :--- | :--- | :--- | :--- |
-| `models.dev/api.json` · `openrouter.ai/api/v1/models` · `BerriAI/litellm` (GitHub) | Fetch latest `$/1M` model token prices | **Auto-syncs every 6h** (configurable `15m`–`24h`) + on newly seen models, or manually via `Sync` / `quota-meme sync` | Turn off auto-sync (`quota-meme auto-sync off`) for manual-only, or enable **Offline Mode** (`quota-meme offline on`) to block 100% |
+| `models.dev/api.json` · `openrouter.ai/api/v1/models` · `BerriAI/litellm` (GitHub) | Fetch latest `$/1M` model token prices | **Auto-syncs every 24h** (configurable `15m`–`24h`) + on newly seen models, or manually via `Sync` / `quota-meme sync` | Turn off auto-sync (`quota-meme auto-sync off`) for manual-only, or enable **Offline Mode** (`quota-meme offline on`) to block 100% |
 | Custom image URL (`http(s)://...`) | Load a custom item image | **Manual only** (only when pasting a URL in Import Image) | Pick a local file (0 network requests) |
 | Provider pricing docs (`anthropic.com`, `openai.com`, `ai.google.dev`, `deepseek.com`, `docs.x.ai`) | Open official pricing reference | **Manual click only** (opens in browser) | Never opened automatically |
 | Local `agy usage --json` *(Antigravity CLI only)* | Read remaining Antigravity quota | On `quota-meme status`, Studio Refresh, or at most once/60s after an `agy` turn | Use `--no-quota` or non-`agy` CLIs (never runs without `agy`) |

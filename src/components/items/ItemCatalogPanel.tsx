@@ -1,19 +1,17 @@
 import { useMemo, useState } from 'react';
-import { ImagePlus, Sparkles, Trash2 } from 'lucide-react';
+import { ImagePlus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { DEFAULT_ITEMS } from '../../data/defaultItems';
 import { formatMoney } from '../../engine/pricingMath';
 import {
-  CATEGORY_LABELS_BY_LANG,
   STUDIO_STRINGS,
   getLocalizedItemName,
 } from '../../i18n/translations';
 import type {
   CatalogItem,
   CurrencyCode,
-  ItemCategory,
   LanguageCode,
 } from '../../types/models';
-import { Badge, Button, Panel, Tabs, type TabItem } from '../ui';
+import { Badge, Button, Panel } from '../ui';
 import { ItemSvgArt } from './ItemSvgArt';
 
 export interface ItemCatalogPanelProps {
@@ -28,15 +26,14 @@ export interface ItemCatalogPanelProps {
   language?: LanguageCode;
 }
 
-type FilterCategory = 'all' | ItemCategory;
-
-const CATEGORY_ORDER: FilterCategory[] = [
-  'all',
-  'tech',
-  'gaming',
-  'food',
-  'custom',
-];
+function normalizeSearchText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .trim();
+}
 
 export function ItemCatalogPanel({
   customItems,
@@ -49,77 +46,123 @@ export function ItemCatalogPanel({
   onUiInteract,
   language = 'vi',
 }: ItemCatalogPanelProps) {
-  const [activeCategory, setActiveCategory] = useState<FilterCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const t = STUDIO_STRINGS[language];
-  const catLabels = CATEGORY_LABELS_BY_LANG[language];
 
   const allItems = useMemo(
     () => [...customItems, ...DEFAULT_ITEMS],
     [customItems],
   );
 
-  const filteredItems = useMemo(() => {
-    if (activeCategory === 'all') return allItems;
-    if (activeCategory === 'custom') {
-      return allItems.filter((item) => item.isCustom);
-    }
-    return allItems.filter((item) => item.category === activeCategory);
-  }, [activeCategory, allItems]);
+  const trimmedQuery = searchQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
 
-  const categoryTabs: TabItem<FilterCategory>[] = useMemo(
-    () =>
-      CATEGORY_ORDER.map((cat) => ({
-        id: cat,
-        label: catLabels[cat],
-        badge:
-          cat === 'custom' && customItems.length > 0 ? (
-            <span className="tabular-nums font-mono-num text-[10px] font-extrabold opacity-80">
-              {customItems.length}
-            </span>
-          ) : undefined,
-      })),
-    [catLabels, customItems.length],
-  );
+  const filteredItems = useMemo(() => {
+    const normalizedQuery = normalizeSearchText(searchQuery);
+    if (!normalizedQuery) return allItems;
+
+    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+    return allItems.filter((item) => {
+      const haystack = normalizeSearchText(
+        [
+          getLocalizedItemName(item, 'vi'),
+          getLocalizedItemName(item, 'en'),
+          item.name,
+          item.id,
+        ].join(' '),
+      );
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [allItems, searchQuery]);
 
   return (
     <Panel
       title={t.catalogTitle}
-      subtitle={`${allItems.length} ${t.catalogSubtitleSuffix}`}
-      actions={
-        <Button
-          variant="gold"
-          size="sm"
-          onClick={() => {
-            onUiInteract();
-            onOpenCustomModal();
-          }}
-          data-testid="open-custom-item-modal"
-          icon={<ImagePlus size={15} strokeWidth={2.2} />}
-        >
-          <span>{t.importImage}</span>
-        </Button>
+      subtitle={
+        isSearching
+          ? `${filteredItems.length}/${allItems.length} ${t.catalogSubtitleSuffix}`
+          : `${allItems.length} ${t.catalogSubtitleSuffix}`
       }
       variant="cream"
     >
       <div className="space-y-3.5">
-        <Tabs
-          tabs={categoryTabs}
-          activeId={activeCategory}
-          onChange={(cat) => {
-            onUiInteract();
-            setActiveCategory(cat);
-          }}
-          size="sm"
-          ariaLabel="Lọc danh mục vật phẩm"
-          className="w-full"
-        />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <Button
+            variant="gold"
+            size="sm"
+            onClick={() => {
+              onUiInteract();
+              onOpenCustomModal();
+            }}
+            data-testid="open-custom-item-modal"
+            className="self-start sm:self-auto"
+          >
+            +custom
+          </Button>
+
+          <div className="relative w-full shrink-0 sm:w-60">
+            <Search
+              size={14}
+              strokeWidth={2.3}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--ink-muted)]"
+            />
+            <input
+              type="text"
+              role="searchbox"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && searchQuery.length > 0) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
+              data-clear-on-escape="true"
+              data-testid="catalog-search-input"
+              aria-label={t.searchItemsPlaceholder}
+              placeholder={t.searchItemsPlaceholder}
+              className="w-full rounded-xl border-2 border-[var(--ink-primary)] bg-[var(--paper-ivory)] py-1.5 pr-8 pl-8 text-xs font-bold text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--border-gold)] focus:outline-none"
+            />
+            {searchQuery.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onUiInteract();
+                  setSearchQuery('');
+                }}
+                aria-label={t.clearSearch}
+                title={t.clearSearch}
+                data-testid="catalog-search-clear"
+                className="absolute top-1/2 right-1.5 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--paper-parchment)] hover:text-[var(--ink-primary)]"
+              >
+                <X size={13} strokeWidth={2.4} />
+              </button>
+            ) : null}
+          </div>
+        </div>
 
         {filteredItems.length === 0 ? (
           <div className="rounded-xl border-2 border-solid border-[var(--ink-hairline)] bg-[var(--paper-ivory)] px-4 py-8 text-center">
             <p className="text-sm font-bold text-[var(--ink-secondary)]">
-              {t.emptyCustom}
+              {isSearching ? t.emptySearch(trimmedQuery) : t.emptyCustom}
             </p>
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              {isSearching ? (
+                <Button
+                  variant="paper"
+                  size="sm"
+                  onClick={() => {
+                    onUiInteract();
+                    setSearchQuery('');
+                  }}
+                  data-testid="catalog-search-reset-btn"
+                  icon={<X size={14} strokeWidth={2.2} />}
+                >
+                  {t.clearSearch}
+                </Button>
+              ) : null}
               <Button
                 variant="gold"
                 size="sm"

@@ -9,6 +9,7 @@ import {
   Cpu,
   Flame,
   Layers,
+  RefreshCw,
   Sparkles,
   Terminal,
   Trophy,
@@ -37,6 +38,8 @@ export interface DailyHeatmapPanelProps {
   lang: LanguageCode;
   t: StudioStrings;
   onUpdateConfig: (patch: Partial<PluginConfig>) => void;
+  onRefreshDaily?: () => Promise<void> | void;
+  isRefreshingDaily?: boolean;
 }
 
 function pad2(n: number): string {
@@ -129,6 +132,8 @@ export function DailyHeatmapPanel({
   lang,
   t,
   onUpdateConfig,
+  onRefreshDaily,
+  isRefreshingDaily = false,
 }: DailyHeatmapPanelProps) {
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [period, setPeriod] = useState<HeatmapPeriod>('year');
@@ -296,6 +301,7 @@ export function DailyHeatmapPanel({
   const currentScope: QuotaScope = config.quotaScope ?? 'per-cli';
   const summaryHour = config.dailySummaryHour ?? 22;
   const summaryMinute = config.dailySummaryMinute ?? 0;
+  const dailyRefreshInterval = config.dailyRefreshIntervalMinutes ?? 60;
 
   return (
     <div data-testid="daily-heatmap-panel" className="space-y-3">
@@ -415,6 +421,26 @@ export function DailyHeatmapPanel({
                 {t.dailyMetricCost}
               </button>
             </div>
+
+            {onRefreshDaily ? (
+              <Button
+                variant="paper"
+                size="sm"
+                onClick={() => void onRefreshDaily()}
+                disabled={isRefreshingDaily}
+                icon={
+                  <RefreshCw
+                    size={12}
+                    strokeWidth={2.3}
+                    className={isRefreshingDaily ? 'animate-spin' : ''}
+                  />
+                }
+                data-testid="daily-refresh-btn"
+                className="!px-2 !py-0.5 text-[11px]"
+              >
+                {t.dailyRefreshNowBtn}
+              </Button>
+            ) : null}
           </div>
         }
       >
@@ -816,6 +842,43 @@ export function DailyHeatmapPanel({
             </div>
             <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
               {t.quotaScopeDesc}
+            </p>
+          </div>
+
+          {/* Heatmap Auto-Refresh Interval Selector (default 1h to save CPU) */}
+          <div className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <RefreshCw size={13} strokeWidth={2.2} className="text-[var(--jade-ink)]" />
+                <span className="text-xs font-extrabold text-[var(--ink-primary)]">
+                  {t.dailyRefreshIntervalLabel}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { mins: 15, label: t.intervalShort15m },
+                    { mins: 30, label: t.intervalShort30m },
+                    { mins: 60, label: t.intervalShort1h },
+                    { mins: 360, label: t.intervalShort6h },
+                    { mins: 1440, label: t.intervalShort24h },
+                  ] as const
+                ).map(({ mins, label }) => (
+                  <Button
+                    key={mins}
+                    variant={dailyRefreshInterval === mins ? 'gold' : 'paper'}
+                    size="sm"
+                    onClick={() => onUpdateConfig({ dailyRefreshIntervalMinutes: mins })}
+                    data-testid={`daily-refresh-interval-${mins}`}
+                    className="!px-2 !py-0.5 font-mono-num text-[11px]"
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+              {t.dailyRefreshIntervalDesc}
             </p>
           </div>
 

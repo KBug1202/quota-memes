@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -114,7 +114,7 @@ fn main() {
             });
     }
 
-    // Background external file & overlay status watcher (800ms interval)
+    // Background external file & overlay status watcher (2s interval; dailyHistory throttled to dailyRefreshIntervalMinutes, default 60m)
     let watcher_stop = Arc::new(AtomicBool::new(false));
     {
         let watch_data_dir = data_dir.clone();
@@ -133,9 +133,13 @@ fn main() {
                 let mut last_state_mtime = rpc::file_mtime_ns(&state_path);
                 let mut last_daily_mtime = rpc::file_mtime_ns(&daily_path);
                 let mut last_overlay_running = is_overlay_running(None);
+                let mut daily_refresh_interval_mins = load_plugin_config(&watch_data_dir)
+                    .daily_refresh_interval_minutes
+                    .clamp(5, 1440);
+                let mut last_daily_push = Instant::now();
 
                 while !watch_stop.load(Ordering::Relaxed) {
-                    thread::sleep(Duration::from_millis(800));
+                    thread::sleep(Duration::from_millis(2000));
                     if watch_stop.load(Ordering::Relaxed) {
                         break;
                     }
@@ -143,7 +147,6 @@ fn main() {
                     let cfg_mt = rpc::file_mtime_ns(&cfg_path);
                     let state_mt = rpc::file_mtime_ns(&state_path);
                     let custom_mt = rpc::file_mtime_ns(&custom_path);
-                    let daily_mt = rpc::file_mtime_ns(&daily_path);
                     let ov_running = is_overlay_running(None);
 
                     let (cfg_changed, custom_changed) = match watch_ctx.lock() {
@@ -165,6 +168,8 @@ fn main() {
 
                     if cfg_changed {
                         let cfg = load_plugin_config(&watch_data_dir);
+                        daily_refresh_interval_mins =
+                            cfg.daily_refresh_interval_minutes.clamp(5, 1440);
                         let new_title = tr(get_lang(&cfg), "studio_title").to_string();
                         let _ = watch_proxy.send_event(UserEvent::SetTitle(new_title));
                         if let Ok(v) = serde_json::to_value(&cfg) {
@@ -187,11 +192,17 @@ fn main() {
                         }
                     }
 
-                    if daily_mt > 0 && daily_mt != last_daily_mtime {
-                        last_daily_mtime = daily_mt;
-                        let dh = load_daily_history(&watch_data_dir);
-                        if let Ok(v) = serde_json::to_value(&dh) {
-                            patch.insert("dailyHistory".to_string(), v);
+                    if last_daily_push.elapsed()
+                        >= Duration::from_secs(daily_refresh_interval_mins * 60)
+                    {
+                        last_daily_push = Instant::now();
+                        let daily_mt = rpc::file_mtime_ns(&daily_path);
+                        if daily_mt > 0 && daily_mt != last_daily_mtime {
+                            last_daily_mtime = daily_mt;
+                            let dh = load_daily_history(&watch_data_dir);
+                            if let Ok(v) = serde_json::to_value(&dh) {
+                                patch.insert("dailyHistory".to_string(), v);
+                            }
                         }
                     }
 

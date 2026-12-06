@@ -150,7 +150,7 @@ function createFallbackBootstrap(): StudioBootstrapData {
     pricingLocked: false,
     offlineManualPricing: false,
     autoPricingSync: true,
-    pricingSyncIntervalMinutes: 360,
+    pricingSyncIntervalMinutes: 1440,
     pricingSourceId: 'auto',
     pricingModels: cloneSnapshotModels(),
     lastPricingSyncAt: SNAPSHOT_UPDATED_AT,
@@ -170,6 +170,7 @@ function createFallbackBootstrap(): StudioBootstrapData {
     dailySummaryEnabled: true,
     dailySummaryHour: 22,
     dailySummaryMinute: 0,
+    dailyRefreshIntervalMinutes: 60,
     components: {
       showCountBadge: true,
       showHoverRing: true,

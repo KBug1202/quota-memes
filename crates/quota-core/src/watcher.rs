@@ -23,8 +23,8 @@ use crate::storage::{
     save_plugin_state, SessionBucketMeta,
 };
 use crate::window_matcher::scan_active_ai_windows;
-use chrono::{Local, Utc};
-use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+use chrono::{Local, Timelike, Utc};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
@@ -35,9 +35,36 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const COLD_START_SEED_AGE_MS: u128 = 6 * 60 * 60 * 1000;
 const ACTIVE_SCAN_AGE_MS: u128 = 10 * 60 * 1000;
-const AUTO_SYNC_CHECK_INTERVAL_SECS: u64 = 5 * 60;
-const DAILY_SUMMARY_CHECK_INTERVAL_SECS: u64 = 60;
+const AUTO_SYNC_CHECK_INTERVAL_SECS: u64 = 15 * 60;
+const DAILY_SUMMARY_CHECK_INTERVAL_SECS: u64 = 60 * 60;
 const UNKNOWN_MODEL_SYNC_COOLDOWN_SECS: u64 = 10 * 60;
+const MIN_SCAN_INTERVAL: Duration = Duration::from_millis(1000);
+const FS_EVENT_DEBOUNCE: Duration = Duration::from_millis(200);
+
+fn is_relevant_fs_event(ev: &Event) -> bool {
+    match ev.kind {
+        EventKind::Create(_) | EventKind::Modify(_) => {}
+        _ => return false,
+    }
+    if ev.paths.is_empty() {
+        return true;
+    }
+    ev.paths.iter().any(|p| {
+        matches!(
+            p.extension().and_then(|e| e.to_str()),
+            Some("jsonl") | Some("json")
+        )
+    })
+}
+
+fn file_mtime_ns(path: &Path) -> u128 {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
 
 static LAST_UNKNOWN_MODEL_SYNC_EPOCH: AtomicU64 = AtomicU64::new(0);
 
@@ -199,57 +226,75 @@ fn discover_candidates_in(
 ) -> Vec<WatchedCandidate> {
     let mut out = Vec::new();
 
-    // 1. Antigravity CLI, Desktop & IDE (with child -> root coordinator attribution)
+    // 1. Antigravity CLI, Desktop & IDE (O(1) direct transcript.jsonl stat per conversation + lazy child_to_parent)
+    let now_ms = system_time_ms(SystemTime::now());
     for (sub, app_id, key_prefix) in [
         ("antigravity-cli", TrackedAppId::AntigravityCli, "agy"),
         ("antigravity", TrackedAppId::AntigravityDesktop, "agy-desktop"),
         ("antigravity-ide", TrackedAppId::AntigravityDesktop, "agy-desktop"),
     ] {
         let brain_dir = home.join(".gemini").join(sub).join("brain");
-        if !brain_dir.exists() {
+        let Ok(entries) = fs::read_dir(&brain_dir) else {
+            continue;
+        };
+
+        let mut conv_dirs: Vec<(String, PathBuf)> = Vec::new();
+        let mut recent_transcripts: Vec<(String, PathBuf, u128, u64)> = Vec::new();
+
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if !ft.is_dir() {
+                continue;
+            }
+            let conv_dir = entry.path();
+            let Some(conv_id) = conv_dir.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let transcript_path = conv_dir
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript.jsonl");
+            if let Ok(meta) = fs::metadata(&transcript_path) {
+                if meta.is_file() {
+                    let mtime_ms = meta.modified().map(system_time_ms).unwrap_or(0);
+                    if now_ms.saturating_sub(mtime_ms) <= max_age_ms {
+                        recent_transcripts.push((
+                            conv_id.to_string(),
+                            transcript_path,
+                            mtime_ms,
+                            meta.len(),
+                        ));
+                    }
+                }
+            }
+            conv_dirs.push((conv_id.to_string(), conv_dir));
+        }
+
+        if recent_transcripts.is_empty() {
             continue;
         }
 
-        // Build child_to_parent map from <brain>/<conv> subagents/*.json & swarm/members.json
+        // Only build child_to_parent when recent transcripts exist, and only inspect conv_dirs that actually have subagents/swarm metadata
         let mut child_to_parent: HashMap<String, String> = HashMap::new();
-        if let Ok(entries) = fs::read_dir(&brain_dir) {
-            for entry in entries.flatten() {
-                let conv_dir = entry.path();
-                if !conv_dir.is_dir() {
-                    continue;
-                }
-                let Some(parent_id) = conv_dir.file_name().and_then(|n| n.to_str()) else {
-                    continue;
-                };
-                for child_id in antigravity::discover_direct_children(&conv_dir) {
-                    if child_id != parent_id {
-                        child_to_parent
-                            .entry(child_id)
-                            .or_insert_with(|| parent_id.to_string());
-                    }
+        for (parent_id, conv_dir) in &conv_dirs {
+            let sys_gen = conv_dir.join(".system_generated");
+            if !sys_gen.join("subagents").exists()
+                && !sys_gen.join("swarm").join("members.json").exists()
+            {
+                continue;
+            }
+            for child_id in antigravity::discover_direct_children(conv_dir) {
+                if child_id != *parent_id {
+                    child_to_parent
+                        .entry(child_id)
+                        .or_insert_with(|| parent_id.clone());
                 }
             }
         }
 
-        for (file_path, mtime_ms, size) in collect_recent_files(
-            &brain_dir,
-            4,
-            &|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|n| n == "transcript.jsonl")
-                    .unwrap_or(false)
-            },
-            max_age_ms,
-        ) {
-            let conv_id = file_path
-                .parent()
-                .and_then(|p| p.parent())
-                .and_then(|p| p.parent())
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("main")
-                .to_string();
+        for (conv_id, file_path, mtime_ms, size) in recent_transcripts {
             let root_conv_id = resolve_root_conversation(&conv_id, &child_to_parent);
             if root_conv_id != conv_id && !include_subagents {
                 continue;
@@ -521,10 +566,14 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
         }
     }
 
-    // Set up optional filesystem watcher (notify) for instant wakeup; fall back to polling cleanly
-    let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
-    let mut _watcher: Option<RecommendedWatcher> = notify::recommended_watcher(move |res| {
-        let _ = tx.send(res);
+    // Set up optional filesystem watcher (notify) for instant wakeup on writes only (never Access events)
+    let (tx, rx) = mpsc::channel::<()>();
+    let mut _watcher: Option<RecommendedWatcher> = notify::recommended_watcher(move |res: notify::Result<Event>| {
+        if let Ok(ev) = res {
+            if is_relevant_fs_event(&ev) {
+                let _ = tx.send(());
+            }
+        }
     })
     .ok();
     if let Some(ref mut w) = _watcher {
@@ -551,17 +600,29 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
         }
     };
 
-    // Startup non-blocking pricing sync check (0ms delay)
+    // Startup non-blocking pricing sync check (0ms delay; skips immediately if within configured interval)
     spawn_background_pricing_sync(data_dir.clone(), false, Arc::clone(&sync_in_flight));
     let mut last_periodic_sync_check = Instant::now();
     let mut last_daily_summary_check = Instant::now()
         .checked_sub(Duration::from_secs(DAILY_SUMMARY_CHECK_INTERVAL_SECS))
         .unwrap_or_else(Instant::now);
+    let mut last_checked_summary_date: Option<String> = None;
+    let mut last_scan_at = Instant::now()
+        .checked_sub(MIN_SCAN_INTERVAL)
+        .unwrap_or_else(Instant::now);
+
+    let cfg_path = data_dir.join("config.json");
+    let mut cached_config_mtime = file_mtime_ns(&cfg_path);
+    let mut cached_config = load_plugin_config(&data_dir);
 
     while !stop_flag.load(Ordering::Relaxed) {
-        // Wait for either fs event or fallback poll timeout
-        let _ = rx.recv_timeout(poll_duration);
-        while rx.try_recv().is_ok() {}
+        // Wait for either a filtered write event or fallback poll timeout
+        let got_fs_event = rx.recv_timeout(poll_duration).is_ok();
+        if got_fs_event {
+            // Coalesce rapid bursts of transcript writes before scanning
+            std::thread::sleep(FS_EVENT_DEBOUNCE);
+            while rx.try_recv().is_ok() {}
+        }
 
         if stop_flag.load(Ordering::Relaxed) {
             break;
@@ -573,22 +634,52 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
             }
         }
 
-        // Every 5 minutes, trigger non-blocking auto-pricing sync check
+        // Enforce a minimum cooldown between full candidate scans to cap CPU under heavy I/O
+        let since_last_scan = last_scan_at.elapsed();
+        if since_last_scan < MIN_SCAN_INTERVAL {
+            std::thread::sleep(MIN_SCAN_INTERVAL - since_last_scan);
+            while rx.try_recv().is_ok() {}
+            if stop_flag.load(Ordering::Relaxed) {
+                break;
+            }
+        }
+        last_scan_at = Instant::now();
+
+        // Reload config.json only when its mtime actually changes
+        let cur_cfg_mtime = file_mtime_ns(&cfg_path);
+        if cur_cfg_mtime != cached_config_mtime {
+            cached_config_mtime = cur_cfg_mtime;
+            cached_config = load_plugin_config(&data_dir);
+        }
+        let config = &cached_config;
+
+        // Every 15 minutes, check if the configured pricing sync interval (default 24h) has elapsed
         if last_periodic_sync_check.elapsed() >= Duration::from_secs(AUTO_SYNC_CHECK_INTERVAL_SECS) {
             last_periodic_sync_check = Instant::now();
             spawn_background_pricing_sync(data_dir.clone(), false, Arc::clone(&sync_in_flight));
         }
 
-        let config = load_plugin_config(&data_dir);
-
-        // Every 60s, check if an end-of-day or yesterday catch-up summary is due
+        // Check daily summary at startup, once per hour, or once when crossing the scheduled HH:MM
+        let now_local = Local::now();
+        let today_local = now_local.format("%Y-%m-%d").to_string();
+        let now_hm = (now_local.hour() as u8, now_local.minute() as u8);
+        let target_hm = (
+            config.daily_summary_hour.min(23),
+            config.daily_summary_minute.min(59),
+        );
+        let crossed_scheduled_time =
+            now_hm >= target_hm && last_checked_summary_date.as_deref() != Some(today_local.as_str());
         if last_daily_summary_check.elapsed()
             >= Duration::from_secs(DAILY_SUMMARY_CHECK_INTERVAL_SECS)
+            || crossed_scheduled_time
         {
             last_daily_summary_check = Instant::now();
-            let active_item = get_active_catalog_item(&config, &data_dir);
+            if now_hm >= target_hm {
+                last_checked_summary_date = Some(today_local);
+            }
+            let active_item = get_active_catalog_item(config, &data_dir);
             if let Some(summary) =
-                check_due_daily_summary(&data_dir, &config, &active_item, Local::now())
+                check_due_daily_summary(&data_dir, config, &active_item, now_local)
             {
                 let _ = send_overlay_event(&OverlayEvent::DailySummary { summary }, None, 150);
             }
@@ -609,10 +700,10 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
 
         let _state_lock = acquire_state_lock(&data_dir);
         let mut state = load_plugin_state(&data_dir);
-        let active_item = get_active_catalog_item(&config, &data_dir);
+        let active_item = get_active_catalog_item(config, &data_dir);
         let today = local_date_today();
         let mut dirty = false;
-        if ensure_daily_rollover(&mut state, &config, &data_dir, &today) {
+        if ensure_daily_rollover(&mut state, config, &data_dir, &today) {
             dirty = true;
             let _ = send_overlay_event(
                 &OverlayEvent::StateReset {
@@ -831,7 +922,7 @@ pub fn run_multi_app_watcher(poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 fill_ratio,
                 item: active_item.clone(),
                 quota: state.last_quota_snapshot.clone(),
-                config: build_overlay_config_slice(&config),
+                config: build_overlay_config_slice(config),
             };
             let _ = send_overlay_event(&ev, None, 150);
         }

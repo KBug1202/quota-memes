@@ -100,6 +100,9 @@ export interface StudioStrings {
   resetTitle: string;
   catalogTitle: string;
   catalogSubtitleSuffix: string;
+  searchItemsPlaceholder: string;
+  clearSearch: string;
+  emptySearch: (query: string) => string;
   importImage: string;
   emptyCustom: string;
   importNow: string;
@@ -185,6 +188,7 @@ export interface StudioStrings {
   autoPricingDesc: string;
   pricingIntervalLabel: string;
   intervalShort15m: string;
+  intervalShort30m: string;
   intervalShort1h: string;
   intervalShort6h: string;
   intervalShort12h: string;
@@ -237,6 +241,11 @@ export interface StudioStrings {
   restoredPriceMsg: (name: string) => string;
   addedCustomModelMsg: (name: string) => string;
   // Daily Summary & Heatmap + Per-CLI Quota Scope
+  dailyQuickBadge: string;
+  dailyQuickOpenTitle: string;
+  dailyRefreshNowBtn: string;
+  dailyRefreshIntervalLabel: string;
+  dailyRefreshIntervalDesc: string;
   dailyPanelTitle: string;
   dailyPeriodYear: string;
   dailyPeriodMonth: string;
@@ -303,6 +312,9 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     resetTitle: 'Đặt lại bộ đếm phiên',
     catalogTitle: 'Kho Vật Phẩm',
     catalogSubtitleSuffix: 'vật phẩm · Chọn mục tiêu quy đổi',
+    searchItemsPlaceholder: 'Tìm vật phẩm theo tên...',
+    clearSearch: 'Xóa tìm kiếm',
+    emptySearch: (q) => `Không tìm thấy vật phẩm nào khớp "${q}".`,
     importImage: '+ Nhập ảnh',
     emptyCustom: 'Chưa có vật phẩm tự nhập nào.',
     importNow: '+ Nhập ảnh ngay',
@@ -388,6 +400,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     autoPricingDesc: 'Tự đồng bộ bảng giá định kỳ khi chế độ Ngoại tuyến & Khóa giá đang tắt.',
     pricingIntervalLabel: 'Chu kỳ cập nhật',
     intervalShort15m: '15p',
+    intervalShort30m: '30p',
     intervalShort1h: '1h',
     intervalShort6h: '6h',
     intervalShort12h: '12h',
@@ -404,7 +417,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     privacyPanel: 'Chính sách Quyền riêng tư & Kết nối Mạng',
     privacySummary: 'Xưởng Quy Đổi Token chạy cục bộ (không host web, không gửi prompt/code, 0 telemetry).',
     privacyBullets: [
-      'Nguồn giá uy tín (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): tự động cập nhật định kỳ theo chu kỳ bạn chọn (mặc định 6h) khi tắt Ngoại tuyến & Khóa giá, hoặc khi bạn bấm Đồng bộ; chặn 100% khi bật Chế độ Ngoại tuyến.',
+      'Nguồn giá uy tín (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): tự động cập nhật định kỳ theo chu kỳ bạn chọn (mặc định 24h) khi tắt Ngoại tuyến & Khóa giá, hoặc khi bạn bấm Đồng bộ; chặn 100% khi bật Chế độ Ngoại tuyến.',
       'URL ảnh tùy chỉnh: chỉ tải khi bạn tự dán liên kết https:// trong hộp thoại Nhập ảnh.',
       'Hạn mức agy usage: đọc cục bộ từ CLI agy trên máy bạn; lịch sử hội thoại không bao giờ rời khỏi máy.',
       'Xem chi tiết tại tệp PRIVACY.md trong thư mục dự án.',
@@ -440,7 +453,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
       {
         target: 'models.dev · OpenRouter · BerriAI/LiteLLM',
         purpose: 'Cập nhật bảng giá $/1M token mới nhất cho các model AI.',
-        trigger: 'Tự động định kỳ mỗi N giờ (mặc định 6h) khi bật "Tự động cập nhật giá" và tắt Ngoại tuyến/Khóa giá, hoặc khi bấm "Đồng bộ" / quota-meme sync.',
+        trigger: 'Tự động định kỳ mỗi N giờ (mặc định 24h) khi bật "Tự động cập nhật giá" và tắt Ngoại tuyến/Khóa giá, hoặc khi bấm "Đồng bộ" / quota-meme sync.',
         control: 'Tắt "Tự động cập nhật giá" để chỉ chạy thủ công, hoặc bật "Chế độ Ngoại tuyến" để chặn 100% request.',
       },
       {
@@ -489,6 +502,11 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     savedCustomPriceMsg: (name) => `Đã lưu đủ 4 cột giá thủ công cho ${name}.`,
     restoredPriceMsg: (name) => `Đã khôi phục giá chuẩn cho ${name}.`,
     addedCustomModelMsg: (name) => `Đã thêm model tùy chỉnh ${name}.`,
+    dailyQuickBadge: 'Heatmap',
+    dailyQuickOpenTitle: 'Mở Tổng kết & Bản đồ nhiệt ngày',
+    dailyRefreshNowBtn: 'Làm mới',
+    dailyRefreshIntervalLabel: 'Chu kỳ tự làm mới Heatmap',
+    dailyRefreshIntervalDesc: 'Tự động cập nhật lịch nhiệt định kỳ để tiết kiệm CPU (mặc định 1h; vẫn có thể bấm Làm mới bất cứ lúc nào).',
     dailyPanelTitle: 'Tổng kết & Bản đồ nhiệt Token',
     dailyPeriodYear: 'Năm',
     dailyPeriodMonth: 'Tháng',
@@ -553,6 +571,9 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     resetTitle: 'Reset session counters',
     catalogTitle: 'Item Catalog',
     catalogSubtitleSuffix: 'items · Pick conversion target',
+    searchItemsPlaceholder: 'Search items by name...',
+    clearSearch: 'Clear search',
+    emptySearch: (q) => `No items match "${q}".`,
     importImage: '+ Import Image',
     emptyCustom: 'No custom items yet.',
     importNow: '+ Import Image Now',
@@ -638,6 +659,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     autoPricingDesc: 'Periodically syncs prices from models.dev / OpenRouter / LiteLLM when Offline & Lock are OFF.',
     pricingIntervalLabel: 'Update interval',
     intervalShort15m: '15m',
+    intervalShort30m: '30m',
     intervalShort1h: '1h',
     intervalShort6h: '6h',
     intervalShort12h: '12h',
@@ -654,7 +676,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     privacyPanel: 'Privacy & Network Policy',
     privacySummary: 'Quota Memes runs locally (zero web server, zero prompt/code upload, zero telemetry).',
     privacyBullets: [
-      'Reputable pricing registries (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): auto-syncs on your chosen interval (default 6h) when Offline Mode & Pricing Lock are OFF, or manually via Sync; 100% blocked when Offline Mode is enabled.',
+      'Reputable pricing registries (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): auto-syncs on your chosen interval (default 24h) when Offline Mode & Pricing Lock are OFF, or manually via Sync; 100% blocked when Offline Mode is enabled.',
       'Custom Image URLs: fetched ONLY when you manually paste an https:// URL in Import Image.',
       'agy usage quota: executed locally via your agy CLI; conversation transcripts never leave your machine.',
       'See full details in PRIVACY.md in the repository root.',
@@ -690,7 +712,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
       {
         target: 'models.dev · OpenRouter · BerriAI/LiteLLM',
         purpose: 'Fetch latest $/1M token pricing rates for AI models.',
-        trigger: 'Auto-syncs every N hours (default 6h) when Auto-update is ON and Offline/Lock are OFF, or manually via Sync / quota-meme sync.',
+        trigger: 'Auto-syncs every N hours (default 24h) when Auto-update is ON and Offline/Lock are OFF, or manually via Sync / quota-meme sync.',
         control: 'Turn off Auto-update for manual-only sync, or enable Offline Mode to block 100% of requests.',
       },
       {
@@ -739,6 +761,11 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     savedCustomPriceMsg: (name) => `Saved all 4 manual token rates for ${name}.`,
     restoredPriceMsg: (name) => `Restored default rates for ${name}.`,
     addedCustomModelMsg: (name) => `Added custom model ${name}.`,
+    dailyQuickBadge: 'Heatmap',
+    dailyQuickOpenTitle: 'Open Daily Summary & Heatmap',
+    dailyRefreshNowBtn: 'Refresh',
+    dailyRefreshIntervalLabel: 'Heatmap auto-refresh',
+    dailyRefreshIntervalDesc: 'Auto-refreshes the heatmap on a schedule to save CPU (default 1h; you can always click Refresh anytime).',
     dailyPanelTitle: 'Daily Summary & Token Heatmap',
     dailyPeriodYear: 'Year',
     dailyPeriodMonth: 'Month',

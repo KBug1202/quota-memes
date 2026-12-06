@@ -51,6 +51,7 @@ import {
   syncModelPrices,
 } from '../engine/priceRegistry';
 import { computeLiveItemMetrics } from '../engine/accumulator';
+import { getTodayLocalDateKey, normalizeDailyHistory } from '../engine/dailyHistory';
 import { formatMoney } from '../engine/pricingMath';
 import { sharedSoundEngine } from '../engine/soundEngine';
 import {
@@ -107,6 +108,7 @@ export function StudioApp() {
   const [selectedModelId, setSelectedModelId] = useState<string>('gemini-4-neon');
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [isSyncingPrices, setIsSyncingPrices] = useState(false);
+  const [isRefreshingDaily, setIsRefreshingDaily] = useState(false);
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
   const [overrideIn, setOverrideIn] = useState('');
   const [overrideCacheWrite, setOverrideCacheWrite] = useState('');
@@ -125,7 +127,7 @@ export function StudioApp() {
       setConfig(data.config);
       setSessionState(data.state);
       if (data.dailyHistory) {
-        setDailyHistory(data.dailyHistory);
+        setDailyHistory(normalizeDailyHistory(data.dailyHistory));
       }
       setCustomItems(data.customItems);
       setOverlayRunning(data.overlayRunning);
@@ -138,6 +140,24 @@ export function StudioApp() {
       }
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const handleRefreshDaily = useCallback(async () => {
+    setIsRefreshingDaily(true);
+    try {
+      const res = await invokeStudioBridge<{ history?: unknown } | DailyHistoryFile>(
+        'getDailyHistory',
+      );
+      const raw =
+        res && typeof res === 'object' && 'history' in res && res.history !== undefined
+          ? res.history
+          : res;
+      if (raw) {
+        setDailyHistory(normalizeDailyHistory(raw));
+      }
+    } finally {
+      setIsRefreshingDaily(false);
     }
   }, []);
 
@@ -154,7 +174,7 @@ export function StudioApp() {
         setSessionState(patch.state);
       }
       if (patch.dailyHistory) {
-        setDailyHistory(patch.dailyHistory);
+        setDailyHistory(normalizeDailyHistory(patch.dailyHistory));
       }
       if (Array.isArray(patch.customItems)) {
         setCustomItems(patch.customItems);
@@ -214,6 +234,15 @@ export function StudioApp() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !customModalOpen) {
+        const target = e.target as HTMLInputElement | null;
+        if (
+          target &&
+          target.dataset?.clearOnEscape === 'true' &&
+          typeof target.value === 'string' &&
+          target.value.length > 0
+        ) {
+          return;
+        }
         e.preventDefault();
         handleCloseWindow();
       }
@@ -780,8 +809,31 @@ export function StudioApp() {
   ];
 
   const hiddenIconEntries = Object.entries(config.hiddenIcons ?? {});
+  const todayDailyRecord = dailyHistory.days[getTodayLocalDateKey()];
+  const todayDailyCostLabel =
+    todayDailyRecord && todayDailyRecord.totalCostUSD > 0
+      ? formatMoney(todayDailyRecord.totalCostUSD, config.currency, config.vndRate)
+      : null;
+
   const navTabs: TabItem<StudioTabId>[] = [
-    { id: 'items', label: t.tabItems, icon: <Package size={14} strokeWidth={2.2} /> },
+    {
+      id: 'items',
+      label: t.tabItems,
+      icon: <Package size={14} strokeWidth={2.2} />,
+      testId: 'studio-tab-items',
+    },
+    {
+      id: 'daily',
+      label: t.tabDaily,
+      icon: <CalendarDays size={14} strokeWidth={2.3} />,
+      accent: 'jade',
+      testId: 'studio-tab-daily',
+      badge: (
+        <span className="rounded-md border border-current/25 px-1.5 py-0.5 tabular-nums font-mono-num text-[10px] font-extrabold leading-none">
+          {todayDailyCostLabel ?? t.dailyQuickBadge}
+        </span>
+      ),
+    },
     { id: 'audio', label: t.tabAudio, icon: <Volume2 size={14} strokeWidth={2.2} /> },
     { id: 'display', label: t.tabDisplay, icon: <Sliders size={14} strokeWidth={2.2} /> },
     { id: 'customize', label: t.tabCustomize, icon: <Wand2 size={14} strokeWidth={2.2} /> },
@@ -796,7 +848,6 @@ export function StudioApp() {
           </span>
         ) : undefined,
     },
-    { id: 'daily', label: t.tabDaily, icon: <CalendarDays size={14} strokeWidth={2.2} /> },
     { id: 'policy', label: t.tabPolicy, icon: <ShieldCheck size={14} strokeWidth={2.2} /> },
   ];
 
@@ -825,6 +876,20 @@ export function StudioApp() {
               data-testid="studio-overlay-toggle"
             >
               {overlayRunning ? t.overlayOn : t.overlayOff}
+            </Button>
+            <Button
+              variant={activeTab === 'daily' ? 'gold' : 'jade'}
+              size="sm"
+              onClick={() => {
+                playUiClick();
+                setActiveTab('daily');
+              }}
+              icon={<CalendarDays size={13} strokeWidth={2.3} />}
+              className="!px-2.5 !py-1 text-[11px]"
+              title={t.dailyQuickOpenTitle}
+              data-testid="studio-header-daily-btn"
+            >
+              {t.tabDaily}
             </Button>
           </div>
 
@@ -977,7 +1042,22 @@ export function StudioApp() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="jade"
+                    size="sm"
+                    onClick={() => {
+                      playUiClick();
+                      setActiveTab('daily');
+                    }}
+                    icon={<CalendarDays size={13} strokeWidth={2.3} />}
+                    title={t.dailyQuickOpenTitle}
+                    data-testid="items-open-daily-btn"
+                  >
+                    {todayDailyCostLabel
+                      ? `${t.tabDaily} · ${todayDailyCostLabel}`
+                      : t.tabDaily}
+                  </Button>
                   <Button
                     variant="gold"
                     size="sm"
@@ -1773,7 +1853,7 @@ export function StudioApp() {
                             { mins: 1440, label: t.intervalShort24h },
                           ] as const
                         ).map(({ mins, label }) => {
-                          const currentInterval = config.pricingSyncIntervalMinutes ?? 360;
+                          const currentInterval = config.pricingSyncIntervalMinutes ?? 1440;
                           const isSelected = currentInterval === mins;
                           const isDisabled =
                             Boolean(config.offlineManualPricing) ||
@@ -1944,6 +2024,8 @@ export function StudioApp() {
             lang={lang}
             t={t}
             onUpdateConfig={(patch) => void persistConfig({ ...config, ...patch })}
+            onRefreshDaily={handleRefreshDaily}
+            isRefreshingDaily={isRefreshingDaily}
           />
         )}
 
@@ -1966,7 +2048,7 @@ export function StudioApp() {
                       : (config.autoPricingSync ?? true) && !config.pricingLocked
                         ? t.policyAutoSyncBadge(
                             (() => {
-                              const mins = config.pricingSyncIntervalMinutes ?? 360;
+                              const mins = config.pricingSyncIntervalMinutes ?? 1440;
                               if (mins === 15) return t.intervalShort15m;
                               if (mins === 60) return t.intervalShort1h;
                               if (mins === 720) return t.intervalShort12h;

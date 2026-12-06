@@ -430,3 +430,12 @@
 :root.reduced-fx .gold-cut-shimmer {
   animation: none;
 }
+
+/* Single-row scrollable tablist without OS scrollbar clutter */
+.tabs-scroll-row {
+  scrollbar-width: none;
+}
+
+.tabs-scroll-row::-webkit-scrollbar {
+  display: none;
+}

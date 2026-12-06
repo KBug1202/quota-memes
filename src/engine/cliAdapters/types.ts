@@ -164,6 +164,7 @@ export interface PluginConfig {
   dailySummaryEnabled?: boolean;
   dailySummaryHour?: number;
   dailySummaryMinute?: number;
+  dailyRefreshIntervalMinutes?: number;
   components: ComponentVisibilityConfig;
 }
 

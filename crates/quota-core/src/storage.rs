@@ -198,7 +198,7 @@ pub fn create_default_plugin_config() -> PluginConfig {
         pricing_locked: false,
         offline_manual_pricing: false,
         auto_pricing_sync: true,
-        pricing_sync_interval_minutes: 360,
+        pricing_sync_interval_minutes: 1440,
         pricing_source_id: PricingRegistryId::Auto,
         pricing_models: clone_snapshot_models(),
         last_pricing_sync_at: SNAPSHOT_UPDATED_AT.to_string(),
@@ -219,6 +219,7 @@ pub fn create_default_plugin_config() -> PluginConfig {
         daily_summary_enabled: true,
         daily_summary_hour: 22,
         daily_summary_minute: 0,
+        daily_refresh_interval_minutes: 60,
     }
 }
 
@@ -325,6 +326,7 @@ pub fn load_plugin_config(data_dir: &Path) -> PluginConfig {
         stored.pricing_source_id = PricingRegistryId::Auto;
     }
     stored.pricing_sync_interval_minutes = stored.pricing_sync_interval_minutes.clamp(15, 10_080);
+    stored.daily_refresh_interval_minutes = stored.daily_refresh_interval_minutes.clamp(5, 1440);
     stored.daily_summary_hour = stored.daily_summary_hour.min(23);
     stored.daily_summary_minute = stored.daily_summary_minute.min(59);
 

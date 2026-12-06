@@ -705,7 +705,10 @@ fn default_bundle_threshold() -> u32 {
     10
 }
 fn default_pricing_sync_interval() -> u64 {
-    360
+    1440
+}
+fn default_daily_refresh_interval() -> u64 {
+    60
 }
 fn default_daily_summary_hour() -> u8 {
     22
@@ -767,6 +770,8 @@ pub struct PluginConfig {
     #[serde(default = "default_daily_summary_hour")]
     pub daily_summary_hour: u8,
     pub daily_summary_minute: u8,
+    #[serde(default = "default_daily_refresh_interval")]
+    pub daily_refresh_interval_minutes: u64,
 }
 
 impl Default for PluginConfig {
@@ -977,7 +982,7 @@ impl Default for OverlayConfigSlice {
             always_show_icon: false,
             offline_manual_pricing: false,
             auto_pricing_sync: true,
-            pricing_sync_interval_minutes: 360,
+            pricing_sync_interval_minutes: 1440,
             show_count_badge: true,
             fall_distance_px: 0,
             default_icon_anchor: RelativeAnchor::default(),

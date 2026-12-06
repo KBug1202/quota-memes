@@ -1284,23 +1284,28 @@ fn storage_migrations_and_loopback_tcp_ipc() {
 fn auto_pricing_sync_guards_clamping_and_persistence() {
     let tmp_dir = make_temp_dir("auto-sync");
 
-    // 1. Clamping on load: <15 -> 15, >10080 -> 10080
-    fs::write(
-        tmp_dir.join("config.json"),
-        json!({ "pricingSyncIntervalMinutes": 5 }).to_string(),
-    )
-    .unwrap();
-    assert_eq!(load_plugin_config(&tmp_dir).pricing_sync_interval_minutes, 15);
+    // 1. Defaults & clamping on load: pricing (<15 -> 15, >10080 -> 10080), daily refresh (<5 -> 5, >1440 -> 1440)
+    let fresh_defaults = create_default_plugin_config();
+    assert_eq!(fresh_defaults.pricing_sync_interval_minutes, 1440);
+    assert_eq!(fresh_defaults.daily_refresh_interval_minutes, 60);
 
     fs::write(
         tmp_dir.join("config.json"),
-        json!({ "pricingSyncIntervalMinutes": 999999 }).to_string(),
+        json!({ "pricingSyncIntervalMinutes": 5, "dailyRefreshIntervalMinutes": 1 }).to_string(),
     )
     .unwrap();
-    assert_eq!(
-        load_plugin_config(&tmp_dir).pricing_sync_interval_minutes,
-        10_080
-    );
+    let clamped_low = load_plugin_config(&tmp_dir);
+    assert_eq!(clamped_low.pricing_sync_interval_minutes, 15);
+    assert_eq!(clamped_low.daily_refresh_interval_minutes, 5);
+
+    fs::write(
+        tmp_dir.join("config.json"),
+        json!({ "pricingSyncIntervalMinutes": 999999, "dailyRefreshIntervalMinutes": 999999 }).to_string(),
+    )
+    .unwrap();
+    let clamped_high = load_plugin_config(&tmp_dir);
+    assert_eq!(clamped_high.pricing_sync_interval_minutes, 10_080);
+    assert_eq!(clamped_high.daily_refresh_interval_minutes, 1440);
 
     let call_count = RefCell::new(0usize);
     let mock_fetcher = |_url: &str, _timeout: u64| -> Result<Value, String> {

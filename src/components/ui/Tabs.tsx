@@ -1,10 +1,12 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface TabItem<T extends string = string> {
   id: T;
   label: string;
   icon?: ReactNode;
   badge?: ReactNode;
+  accent?: 'jade' | 'gold';
+  testId?: string;
 }
 
 export interface TabsProps<T extends string = string> {
@@ -26,6 +28,16 @@ export function Tabs<T extends string = string>({
 }: TabsProps<T>) {
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
+  useEffect(() => {
+    const activeIndex = tabs.findIndex((t) => t.id === activeId);
+    if (activeIndex >= 0) {
+      buttonRefs.current[activeIndex]?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'nearest',
+      });
+    }
+  }, [activeId, tabs]);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (tabs.length === 0) return;
 
@@ -44,7 +56,9 @@ export function Tabs<T extends string = string>({
       event.preventDefault();
       const targetTab = tabs[nextIndex];
       onChange(targetTab.id);
-      buttonRefs.current[nextIndex]?.focus();
+      const nextBtn = buttonRefs.current[nextIndex];
+      nextBtn?.focus();
+      nextBtn?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
   };
 
@@ -54,10 +68,17 @@ export function Tabs<T extends string = string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`paper-tablist-frame inline-flex flex-wrap items-center gap-1.5 rounded-xl p-1 ${className}`}
+      className={`paper-tablist-frame tabs-scroll-row flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl p-1 ${className}`}
     >
       {tabs.map((tab, index) => {
         const isActive = tab.id === activeId;
+        const inactiveStyle =
+          tab.accent === 'jade'
+            ? 'border-2 border-[var(--jade-fill)] bg-[var(--jade-paper)] text-[var(--jade-ink)] hover:brightness-95'
+            : tab.accent === 'gold'
+              ? 'border-2 border-[var(--border-gold)] bg-[var(--paper-gold-tint)] text-[var(--gold-text)] hover:brightness-95'
+              : 'border-2 border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--paper-ivory)]';
+
         return (
           <button
             key={tab.id}
@@ -69,15 +90,14 @@ export function Tabs<T extends string = string>({
             aria-selected={isActive}
             tabIndex={isActive ? 0 : -1}
             data-keep-ink={isActive ? 'true' : undefined}
+            data-testid={tab.testId}
             onClick={() => onChange(tab.id)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             style={isActive ? { boxShadow: 'var(--paper-shadow-xs)' } : undefined}
             className={[
-              'inline-flex items-center gap-1.5 rounded-lg font-bold transition-colors select-none',
+              'inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg font-bold transition-colors select-none focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-2',
               sizeClass,
-              isActive
-                ? 'btn-3band-gold border-2 border-[#241C14]'
-                : 'border-2 border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--paper-ivory)]',
+              isActive ? 'btn-3band-gold border-2 border-[#241C14]' : inactiveStyle,
             ].join(' ')}
           >
             {tab.icon ? <span className="inline-flex items-center shrink-0">{tab.icon}</span> : null}

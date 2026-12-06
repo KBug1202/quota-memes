@@ -117,4 +117,125 @@ describe('StudioApp (Native Settings UI)', () => {
     await user.click(restoreBtn);
     expect(screen.queryByTestId('restore-icon-agy:test-1')).not.toBeInTheDocument();
   });
+
+  it('places Daily immediately next to Items, provides quick-open buttons, and normalizes Rust dailyHistory fields', async () => {
+    const user = userEvent.setup();
+    render(<StudioApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('studio-tab-items')).toBeInTheDocument();
+    });
+
+    // Verify Daily tab is placed immediately next to Items (index 0 = items, index 1 = daily)
+    const allTabs = screen.getAllByRole('tab');
+    expect(allTabs[0]).toHaveAttribute('data-testid', 'studio-tab-items');
+    expect(allTabs[1]).toHaveAttribute('data-testid', 'studio-tab-daily');
+
+    // Quick-open Daily directly from the Items Active Bar
+    await user.click(screen.getByTestId('items-open-daily-btn'));
+    expect(screen.getByTestId('daily-heatmap-panel')).toBeInTheDocument();
+
+    // Switch back to Items, then open Daily from the sticky header button
+    await user.click(screen.getByTestId('studio-tab-items'));
+    expect(screen.queryByTestId('daily-heatmap-panel')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('studio-header-daily-btn'));
+    expect(screen.getByTestId('daily-heatmap-panel')).toBeInTheDocument();
+
+    // Push a real Rust-serialized daily-history.json payload (totalSpentUSD, turnCount, byApp)
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    act(() => {
+      window.__quotaStudioExternalUpdate?.({
+        dailyHistory: {
+          days: {
+            [todayKey]: {
+              date: todayKey,
+              totalSpentUSD: 0.4,
+              totalTokens: 795445,
+              inputTokens: 74640,
+              cacheWriteTokens: 0,
+              cacheReadTokens: 716242,
+              outputTokens: 4563,
+              thinkingTokens: 0,
+              turnCount: 9,
+              byApp: {
+                'antigravity-cli': {
+                  totalSpentUSD: 0.4,
+                  totalTokens: 795445,
+                  turnCount: 9,
+                },
+              },
+              byModel: {
+                'gemini-4-neon-xhigh': {
+                  totalSpentUSD: 0.4,
+                  totalTokens: 795445,
+                  turnCount: 9,
+                },
+              },
+            },
+          },
+          lastActiveDate: todayKey,
+        } as never,
+      });
+    });
+
+    // Verify Hero Card & breakdown show real normalized USD cost, turn count, and Antigravity CLI
+    const heroCard = screen.getByTestId('daily-hero-card');
+    expect(heroCard).toHaveTextContent('$0.40');
+    expect(heroCard).toHaveTextContent('9 lượt');
+    expect(heroCard).toHaveTextContent('Antigravity CLI');
+    expect(heroCard).toHaveTextContent('gemini-4-neon-xhigh');
+
+    // Switch metric to Cost / Item -> today's heatmap cell must have non-zero cost heat color
+    await user.click(screen.getByTestId('daily-metric-cost'));
+    const todayCell = screen.getByTestId(`heatmap-cell-${todayKey}`);
+    expect(todayCell.style.backgroundColor).toBe('var(--heat-cost-4)');
+
+    // Verify default 1h Daily refresh interval button & manual Refresh button exist and work
+    expect(screen.getByTestId('daily-refresh-interval-60')).toBeInTheDocument();
+    await user.click(screen.getByTestId('daily-refresh-btn'));
+  });
+
+  it('filters catalog items by name (Vietnamese without diacritics & English) and clears cleanly', async () => {
+    const user = userEvent.setup();
+    render(<StudioApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('catalog-search-input')).toBeInTheDocument();
+    });
+
+    // Category filter tabs are removed; single gold +custom button is rendered
+    expect(screen.queryByRole('tab', { name: /Tech & Military|Công nghệ/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Gaming & Currency|Game/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Food|Đồ ăn/i })).not.toBeInTheDocument();
+    const customBtn = screen.getByTestId('open-custom-item-modal');
+    expect(customBtn).toBeInTheDocument();
+    expect(customBtn).toHaveTextContent('+custom');
+
+    const searchInput = screen.getByTestId('catalog-search-input');
+
+    // Vietnamese without diacritics: "pho" matches Tô Phở Việt
+    await user.type(searchInput, 'pho');
+    expect(screen.getByTestId('catalog-item-pho-viet')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-item-rtx-5090')).not.toBeInTheDocument();
+
+    // Clear button restores all 16 items
+    await user.click(screen.getByTestId('catalog-search-clear'));
+    expect(screen.getByTestId('catalog-item-rtx-5090')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-item-pho-viet')).toBeInTheDocument();
+
+    // Multi-word English query
+    await user.type(searchInput, 'rtx 5090');
+    expect(screen.getByTestId('catalog-item-rtx-5090')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-item-pho-viet')).not.toBeInTheDocument();
+
+    // Non-matching query shows reset button, clicking resets list
+    await user.clear(searchInput);
+    await user.type(searchInput, 'khong-ton-tai-xyz');
+    const resetBtn = screen.getByTestId('catalog-search-reset-btn');
+    expect(resetBtn).toBeInTheDocument();
+    await user.click(resetBtn);
+    expect(screen.getByTestId('catalog-item-pho-viet')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-item-rtx-5090')).toBeInTheDocument();
+  });
 });

@@ -117,7 +117,8 @@ fn status_and_apps_json_schemas_match_contract() {
     assert_eq!(status["overlayRunning"], Value::Bool(false));
     assert!(status["customItems"].is_array());
     assert_eq!(status["config"]["autoPricingSync"], Value::Bool(true));
-    assert_eq!(status["config"]["pricingSyncIntervalMinutes"], Value::from(360));
+    assert_eq!(status["config"]["pricingSyncIntervalMinutes"], Value::from(1440));
+    assert_eq!(status["config"]["dailyRefreshIntervalMinutes"], Value::from(60));
 
     let apps_out = env.cmd(&["apps", "--json"]);
     assert!(apps_out.status.success());
