@@ -44,11 +44,16 @@ Khi người dùng nhắn yêu cầu chỉnh cài đặt bằng tiếng Việt h
 - Đổi giao diện Sáng / Tối: `quota-meme theme <light|dark>`
 - Bật / tắt chế độ giảm hiệu ứng (`.reduced-fx`): `quota-meme reduced-fx <on|off>`
 
-### 4. Trạng thái, Đa cửa sổ, Tiền tệ, Bảng giá & Overlay
+### 4. Trạng thái, Tổng kết ngày, Gộp Quota CLI, Bảng giá & Overlay
 - Xem chi phí & hạn mức thật `agy usage`: `quota-meme status`
 - Xem tất cả cửa sổ AI CLI/Desktop đang được theo dõi: `quota-meme apps`
+- Xem tổng kết cuối ngày & lịch heatmap (Ngày / Tháng / Năm): `quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]`
+- Chọn phạm vi gộp quota CLI (mặc định gộp chung mọi agent/subagent/swarm trong cùng CLI): `quota-meme quota-scope <per-cli|per-session>`
+- Bật/tắt tự reset icon lúc 00:00 (lịch sử ngày/tháng/năm vẫn lưu vĩnh viễn): `quota-meme daily-reset <on|off>`
+- Cấu hình nhắc tổng kết cuối ngày (mặc định 22:00): `quota-meme daily-summary <on|off|HH:MM>`
 - Đổi tiền tệ hiển thị (`USD` / `VND`): `quota-meme currency <usd|vnd>`
-- Đồng bộ / khóa bảng giá (nguồn uy tín `models.dev`, `OpenRouter`, `LiteLLM`): `quota-meme sync [--source auto|models-dev|openrouter|litellm] [--apply]`, `quota-meme lock` / `quota-meme unlock`
+- Tự động cập nhật bảng giá model liên tục: `quota-meme auto-sync <on|off>` · `quota-meme sync-interval <15-10080>`
+- Đồng bộ / khóa bảng giá thủ công (`models.dev`, `OpenRouter`, `LiteLLM`): `quota-meme sync [--source auto|models-dev|openrouter|litellm] [--apply]`, `quota-meme lock` / `quota-meme unlock`
 - Đặt lại bộ đếm (1 phiên hoặc toàn bộ): `quota-meme reset [sessionKey|all]`
 - Điều khiển Overlay / thử rơi vật phẩm: `quota-meme overlay start|stop|status|test [N]`
 

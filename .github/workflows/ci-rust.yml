@@ -1,0 +1,71 @@
+name: CI (Rust + Frontend)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  linux:
+    name: Linux (Rust + Frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libgtk-layer-shell-dev \
+            libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev \
+            libasound2-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+
+      - name: Build Rust workspace (release)
+        run: cargo build --release --workspace
+
+      - name: Install frontend dependencies & verify
+        run: npm ci && npm run typecheck && npm run test && npm run lint:antipatterns && npm run build
+
+  windows:
+    name: Windows (Rust + Frontend)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+
+      - name: Build Rust workspace (release)
+        run: cargo build --release --workspace
+
+      - name: Install frontend dependencies & test
+        run: npm ci && npm run test

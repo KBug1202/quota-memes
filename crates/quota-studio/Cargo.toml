@@ -1,0 +1,30 @@
+[package]
+name = "quota-studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "quota-meme-studio"
+path = "src/main.rs"
+
+[dependencies]
+quota-core.workspace = true
+quota-audio.workspace = true
+tao.workspace = true
+wry.workspace = true
+http.workspace = true
+url.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+open.workspace = true
+chrono.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = "0.18"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = { workspace = true }

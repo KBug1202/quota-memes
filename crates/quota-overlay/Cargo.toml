@@ -1,0 +1,46 @@
+[package]
+name = "quota-overlay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "quota-meme-overlay"
+path = "src/main.rs"
+
+[dependencies]
+quota-core.workspace = true
+quota-audio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+rand.workspace = true
+chrono.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk.workspace = true
+gdk.workspace = true
+cairo-rs.workspace = true
+gdk-pixbuf.workspace = true
+glib.workspace = true
+gio.workspace = true
+libc.workspace = true
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+pkg-config.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tiny-skia.workspace = true
+image.workspace = true
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource.workspace = true

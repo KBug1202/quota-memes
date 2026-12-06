@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  ArrowRight,
+  CalendarDays,
   Check,
-  CheckCircle2,
   CloudRain,
   Coins,
   Copy,
@@ -33,6 +32,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { DailyHeatmapPanel } from '../components/daily/DailyHeatmapPanel';
 import { CustomItemModal } from '../components/items/CustomItemModal';
 import { ItemCatalogPanel } from '../components/items/ItemCatalogPanel';
 import { getItemImagePath } from '../components/items/ItemSvgArt';
@@ -40,6 +40,7 @@ import { Badge, Button, Panel, Slider, Tabs, ToggleSwitch, type TabItem } from '
 import { DEFAULT_ITEMS, DEFAULT_SELECTED_ITEM_ID } from '../data/defaultItems';
 import { SNAPSHOT_MODELS } from '../data/pricingSnapshot';
 import type {
+  DailyHistoryFile,
   PluginConfig,
   PluginState,
   UsageQuotaSnapshot,
@@ -83,7 +84,7 @@ import {
   type StudioBootstrapData,
 } from './bridge';
 
-type StudioTabId = 'items' | 'audio' | 'display' | 'customize' | 'sessions' | 'policy';
+type StudioTabId = 'items' | 'audio' | 'display' | 'customize' | 'sessions' | 'daily' | 'policy';
 
 function formatCompactTokens(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '0';
@@ -97,6 +98,10 @@ export function StudioApp() {
   const [activeTab, setActiveTab] = useState<StudioTabId>('items');
   const [config, setConfig] = useState<PluginConfig | null>(null);
   const [sessionState, setSessionState] = useState<PluginState | null>(null);
+  const [dailyHistory, setDailyHistory] = useState<DailyHistoryFile>({
+    version: 1,
+    days: {},
+  });
   const [customItems, setCustomItems] = useState<CatalogItem[]>([]);
   const [overlayRunning, setOverlayRunning] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState<string>('gemini-4-neon');
@@ -119,6 +124,9 @@ export function StudioApp() {
       const data = await invokeStudioBridge<StudioBootstrapData>('getInitialData');
       setConfig(data.config);
       setSessionState(data.state);
+      if (data.dailyHistory) {
+        setDailyHistory(data.dailyHistory);
+      }
       setCustomItems(data.customItems);
       setOverlayRunning(data.overlayRunning);
       sharedSoundEngine.updateSettings(data.config.audio);
@@ -144,6 +152,9 @@ export function StudioApp() {
       }
       if (patch.state) {
         setSessionState(patch.state);
+      }
+      if (patch.dailyHistory) {
+        setDailyHistory(patch.dailyHistory);
       }
       if (Array.isArray(patch.customItems)) {
         setCustomItems(patch.customItems);
@@ -728,6 +739,11 @@ export function StudioApp() {
   const activeSessions = Object.values(sessionState.sessions ?? {}).sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt),
   );
+  const activeCliPools = Object.values(sessionState.cliPools ?? {}).sort((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt),
+  );
+  const isPooledQuotaView = (config.quotaScope ?? 'per-cli') !== 'per-session';
+  const displayedSessionRows = isPooledQuotaView ? activeCliPools : activeSessions;
   const quotaBuckets = sessionState.lastQuotaSnapshot?.buckets ?? [];
   const activeImgSrc =
     activeItem.stampDataUrl ||
@@ -780,6 +796,7 @@ export function StudioApp() {
           </span>
         ) : undefined,
     },
+    { id: 'daily', label: t.tabDaily, icon: <CalendarDays size={14} strokeWidth={2.2} /> },
     { id: 'policy', label: t.tabPolicy, icon: <ShieldCheck size={14} strokeWidth={2.2} /> },
   ];
 
@@ -1521,26 +1538,54 @@ export function StudioApp() {
           <div className="space-y-3">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Panel
-                title={t.sessionsPanel}
+                title={isPooledQuotaView ? t.sessionsPooledTitle : t.sessionsIndividualTitle}
                 actions={
-                  <Button
-                    variant="paper"
-                    size="sm"
-                    onClick={() => void handleResetSession()}
-                    icon={<RotateCcw size={12} strokeWidth={2.2} />}
-                  >
-                    {t.reset}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex items-center rounded-lg border-2 border-[var(--ink-primary)] bg-[var(--paper-ivory)] p-0.5">
+                      <button
+                        type="button"
+                        data-testid="sessions-scope-per-cli"
+                        onClick={() => void persistConfig({ ...config, quotaScope: 'per-cli' })}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
+                          isPooledQuotaView
+                            ? 'bg-[var(--gold-main)] text-[#241C14]'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {t.sessionsViewPooledBtn}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="sessions-scope-per-session"
+                        onClick={() => void persistConfig({ ...config, quotaScope: 'per-session' })}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold transition-colors ${
+                          !isPooledQuotaView
+                            ? 'bg-[var(--gold-main)] text-[#241C14]'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {t.sessionsViewIndividualBtn}
+                      </button>
+                    </div>
+                    <Button
+                      variant="paper"
+                      size="sm"
+                      onClick={() => void handleResetSession()}
+                      icon={<RotateCcw size={12} strokeWidth={2.2} />}
+                    >
+                      {t.reset}
+                    </Button>
+                  </div>
                 }
                 variant="cream"
               >
                 <div className="space-y-2">
-                  {activeSessions.length === 0 ? (
+                  {displayedSessionRows.length === 0 ? (
                     <p className="rounded-xl border border-solid border-[var(--ink-hairline)] bg-[var(--paper-ivory)] px-3 py-4 text-center text-xs font-bold text-[var(--ink-muted)]">
-                      {t.noSessions}
+                      {isPooledQuotaView ? t.noCliPools : t.noSessions}
                     </p>
                   ) : (
-                    activeSessions.slice(0, 8).map((s) => {
+                    displayedSessionRows.slice(0, 8).map((s) => {
                       const isHidden =
                         s.sessionKey in (config.hiddenIcons ?? {}) ||
                         Boolean(s.windowAddress && s.windowAddress in (config.hiddenIcons ?? {}));
@@ -1696,6 +1741,67 @@ export function StudioApp() {
                     />
                   </div>
 
+                  <div
+                    data-testid="auto-pricing-sync-controls"
+                    className={`rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2 space-y-2 transition-opacity ${
+                      config.offlineManualPricing || config.pricingLocked
+                        ? 'opacity-50 pointer-events-none'
+                        : ''
+                    }`}
+                    aria-disabled={Boolean(config.offlineManualPricing || config.pricingLocked)}
+                  >
+                    <ToggleSwitch
+                      checked={config.autoPricingSync ?? true}
+                      onChange={(v) =>
+                        void persistConfig({ ...config, autoPricingSync: v })
+                      }
+                      label={t.autoPricingToggle}
+                      description={t.autoPricingDesc}
+                      disabled={Boolean(config.offlineManualPricing || config.pricingLocked)}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ink-hairline)] pt-2">
+                      <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
+                        {t.pricingIntervalLabel}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(
+                          [
+                            { mins: 15, label: t.intervalShort15m },
+                            { mins: 60, label: t.intervalShort1h },
+                            { mins: 360, label: t.intervalShort6h },
+                            { mins: 720, label: t.intervalShort12h },
+                            { mins: 1440, label: t.intervalShort24h },
+                          ] as const
+                        ).map(({ mins, label }) => {
+                          const currentInterval = config.pricingSyncIntervalMinutes ?? 360;
+                          const isSelected = currentInterval === mins;
+                          const isDisabled =
+                            Boolean(config.offlineManualPricing) ||
+                            Boolean(config.pricingLocked) ||
+                            !(config.autoPricingSync ?? true);
+                          return (
+                            <Button
+                              key={mins}
+                              variant={isSelected ? 'gold' : 'paper'}
+                              size="sm"
+                              disabled={isDisabled}
+                              onClick={() =>
+                                void persistConfig({
+                                  ...config,
+                                  pricingSyncIntervalMinutes: mins,
+                                })
+                              }
+                              data-testid={`pricing-interval-${mins}`}
+                              className="!px-2 !py-0.5 font-mono-num text-[11px]"
+                            >
+                              {label}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
                   <label className="block space-y-1 text-[11px] font-bold text-[var(--ink-secondary)]">
                     <span>{t.pricingSourceLabel}</span>
                     <select
@@ -1826,34 +1932,22 @@ export function StudioApp() {
                 </div>
               </Panel>
             </div>
-
-            {/* Compact Privacy Trust Banner -> links to dedicated Policy tab */}
-            <Panel
-              title={t.privacyPanel}
-              actions={
-                <Button
-                  variant="jade"
-                  size="sm"
-                  onClick={() => {
-                    playUiClick();
-                    setActiveTab('policy');
-                  }}
-                  icon={<ArrowRight size={12} strokeWidth={2.2} />}
-                  data-testid="goto-policy-tab-btn"
-                >
-                  {t.policyViewFullBtn}
-                </Button>
-              }
-              variant="cream"
-            >
-              <p className="text-xs font-extrabold text-[var(--ink-primary)]">
-                {t.privacySummary}
-              </p>
-            </Panel>
           </div>
         )}
 
-        {/* TAB 6: FULL PRIVACY, NETWORK & PERMISSIONS POLICY */}
+        {/* TAB 6: DAILY SUMMARY & GITHUB-STYLE CONTRIBUTION HEATMAP */}
+        {activeTab === 'daily' && (
+          <DailyHeatmapPanel
+            history={dailyHistory}
+            config={config}
+            activeItem={activeItem}
+            lang={lang}
+            t={t}
+            onUpdateConfig={(patch) => void persistConfig({ ...config, ...patch })}
+          />
+        )}
+
+        {/* TAB 7: FULL PRIVACY, NETWORK & PERMISSIONS POLICY */}
         {activeTab === 'policy' && (
           <div data-testid="policy-tab-panel" className="space-y-3">
             {/* Core Trust Banner */}
@@ -1869,95 +1963,60 @@ export function StudioApp() {
                     )}
                     {config.offlineManualPricing
                       ? t.policyOfflineActiveBadge
-                      : t.policyManualOnlyBadge}
+                      : (config.autoPricingSync ?? true) && !config.pricingLocked
+                        ? t.policyAutoSyncBadge(
+                            (() => {
+                              const mins = config.pricingSyncIntervalMinutes ?? 360;
+                              if (mins === 15) return t.intervalShort15m;
+                              if (mins === 60) return t.intervalShort1h;
+                              if (mins === 720) return t.intervalShort12h;
+                              if (mins === 1440) return t.intervalShort24h;
+                              return t.intervalShort6h;
+                            })(),
+                          )
+                        : t.policyManualOnlyBadge}
                   </span>
                 </Badge>
               }
               variant="cream"
             >
-              <div className="space-y-2.5">
-                <p className="text-xs font-bold leading-relaxed text-[var(--ink-primary)]">
-                  {t.policyHeaderSubtitle}
-                </p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {t.policyTrustBadges.map((itemText, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-2 rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-ivory)] px-3 py-2 text-xs font-extrabold text-[var(--ink-primary)]"
-                    >
-                      <CheckCircle2
-                        size={15}
-                        strokeWidth={2.4}
-                        className="shrink-0 text-[var(--jade-ink)]"
-                      />
-                      <span>{itemText}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <p className="text-xs font-bold leading-relaxed text-[var(--ink-primary)]">
+                {t.policyHeaderSubtitle}
+              </p>
             </Panel>
 
-            {/* Quick Privacy Controls */}
+            {/* Offline Kill Switch */}
             <Panel title={t.policyControlsTitle} variant="ivory">
-              <div className="space-y-2.5">
-                <div
-                  data-testid="policy-toggle-offline"
-                  className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5"
-                >
-                  <ToggleSwitch
-                    checked={Boolean(config.offlineManualPricing)}
-                    onChange={(v) =>
-                      void persistConfig({ ...config, offlineManualPricing: v })
-                    }
-                    label={t.offlineManualToggle}
-                    description={t.offlineManualDesc}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2">
-                    <ToggleSwitch
-                      checked={Boolean(config.alwaysShowIcon)}
-                      onChange={(v) =>
-                        void persistConfig({ ...config, alwaysShowIcon: v })
-                      }
-                      label={t.alwaysShowIcon}
-                    />
-                  </div>
-                  <div className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2">
-                    <ToggleSwitch
-                      checked={config.inlineCardEnabled}
-                      onChange={(v) =>
-                        void persistConfig({ ...config, inlineCardEnabled: v })
-                      }
-                      label={t.inlineCardEnabled}
-                    />
-                  </div>
-                </div>
+              <div
+                data-testid="policy-toggle-offline"
+                className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5"
+              >
+                <ToggleSwitch
+                  checked={Boolean(config.offlineManualPricing)}
+                  onChange={(v) =>
+                    void persistConfig({ ...config, offlineManualPricing: v })
+                  }
+                  label={t.offlineManualToggle}
+                  description={t.offlineManualDesc}
+                />
               </div>
             </Panel>
 
-            {/* 1. Local Data & 3. System Permissions */}
+            {/* 1. Local Data & 3. System Permissions (concise key points) */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Panel
                 title={t.policyLocalDataTitle}
                 actions={<HardDrive size={15} strokeWidth={2.2} className="text-[var(--ink-secondary)]" />}
                 variant="cream"
               >
-                <div className="space-y-2.5">
+                <ul className="space-y-1.5 text-xs">
                   {t.policyLocalDataItems.map((row, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-ivory)] p-2.5 text-xs"
-                    >
-                      <div className="font-extrabold text-[var(--ink-primary)]">
-                        {row.title}
-                      </div>
-                      <p className="mt-0.5 font-semibold leading-relaxed text-[var(--ink-secondary)]">
-                        {row.detail}
-                      </p>
-                    </div>
+                    <li key={idx} className="leading-relaxed">
+                      <span className="font-extrabold text-[var(--ink-primary)]">{row.title}:</span>{' '}
+                      <span className="font-semibold text-[var(--ink-secondary)]">{row.detail}</span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </Panel>
 
               <Panel
@@ -1965,21 +2024,14 @@ export function StudioApp() {
                 actions={<Lock size={15} strokeWidth={2.2} className="text-[var(--ink-secondary)]" />}
                 variant="ivory"
               >
-                <div className="space-y-2.5">
+                <ul className="space-y-1.5 text-xs">
                   {t.policyPermissionsItems.map((row, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5 text-xs"
-                    >
-                      <div className="font-extrabold text-[var(--ink-primary)]">
-                        {row.title}
-                      </div>
-                      <p className="mt-0.5 font-semibold leading-relaxed text-[var(--ink-secondary)]">
-                        {row.detail}
-                      </p>
-                    </div>
+                    <li key={idx} className="leading-relaxed">
+                      <span className="font-extrabold text-[var(--ink-primary)]">{row.title}:</span>{' '}
+                      <span className="font-semibold text-[var(--ink-secondary)]">{row.detail}</span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </Panel>
             </div>
 

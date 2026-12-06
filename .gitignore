@@ -2,6 +2,13 @@
 node_modules/
 dist/
 coverage/
+/target/
+dist-windows/
+plugin/bin/QuotaMemes
+plugin/bin/quota-meme
+plugin/bin/quota-meme-overlay
+plugin/bin/quota-meme-studio
+plugin/bin/*.exe
 
 # Python bytecode
 **/__pycache__/

@@ -3,21 +3,21 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "node ./bin/hook.mjs",
+        "command": "./bin/quota-meme hook",
         "timeout": 10
       }
     ],
     "PostInvocation": [
       {
         "type": "command",
-        "command": "node ./bin/hook.mjs",
+        "command": "./bin/quota-meme hook",
         "timeout": 10
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "node ./bin/hook.mjs",
+        "command": "./bin/quota-meme hook",
         "timeout": 10
       }
     ]

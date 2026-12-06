@@ -1,0 +1,572 @@
+use crate::daily::local_date_today;
+use crate::data::{
+    clone_snapshot_models, default_items, DEFAULT_SELECTED_ITEM_ID, SNAPSHOT_UPDATED_AT,
+};
+use crate::models::{
+    AudioSettings, CatalogItem, ComponentVisibilityConfig, CurrencyCode, LanguageCode,
+    ModelPricing, PluginConfig, PluginState, PriceSource, PricingRegistryId, QuotaScope,
+    RelativeAnchor, SessionBucket, ThemeMode, TrackedAppId, UiScale, DEFAULT_VND_RATE,
+};
+use crate::sound_bundles::normalize_audio_bundles;
+use chrono::Utc;
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Returns the canonical Quota Memes data directory.
+/// Honors `QUOTA_MEMES_HOME`, explicitly IGNORES `PLUGIN_DATA` to prevent split-brain config.
+pub fn get_data_dir() -> PathBuf {
+    if let Ok(env_dir) = env::var("QUOTA_MEMES_HOME") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = env::var("APPDATA") {
+            let trimmed = appdata.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed).join("quota-memes");
+            }
+        }
+        if let Some(cfg) = dirs::config_dir() {
+            return cfg.join("quota-memes");
+        }
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        return home.join("AppData").join("Roaming").join("quota-memes");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        home.join(".config").join("quota-memes")
+    }
+}
+
+pub fn get_runtime_dir() -> PathBuf {
+    if let Ok(xdg) = env::var("XDG_RUNTIME_DIR") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    env::temp_dir()
+}
+
+pub fn get_overlay_pid_path() -> PathBuf {
+    get_runtime_dir().join("quota-memes.pid")
+}
+
+pub fn resolve_plugin_root() -> Option<PathBuf> {
+    for var in ["QUOTA_MEMES_PLUGIN_ROOT", "PLUGIN_ROOT"] {
+        if let Ok(val) = env::var(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                if p.exists() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    if let Ok(exe) = env::current_exe() {
+        let mut cur = exe.parent();
+        for _ in 0..4 {
+            if let Some(dir) = cur {
+                if dir.join("ui").join("items").exists() {
+                    return Some(dir.to_path_buf());
+                }
+                if dir.join("plugin").join("ui").join("items").exists() {
+                    return Some(dir.join("plugin"));
+                }
+                cur = dir.parent();
+            } else {
+                break;
+            }
+        }
+    }
+    None
+}
+
+pub fn atomic_write_json<T: Serialize>(file_path: &Path, data: &T) -> std::io::Result<()> {
+    if let Some(dir) = file_path.parent() {
+        if !dir.exists() {
+            fs::create_dir_all(dir)?;
+        }
+    }
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let pid = std::process::id();
+    let file_name = file_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("data.json");
+    let tmp_path = file_path.with_file_name(format!("{}.tmp.{}.{}", file_name, pid, millis));
+    let json = serde_json::to_string_pretty(data)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    fs::write(&tmp_path, json)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        if file_path.exists() {
+            let _ = fs::remove_file(file_path);
+        }
+    }
+    fs::rename(&tmp_path, file_path)
+}
+
+/// Cross-platform advisory file lock guard for `state.json` load-modify-save cycles.
+pub struct StateLockGuard {
+    path: PathBuf,
+}
+
+impl Drop for StateLockGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Acquires `<data_dir>/.state.lock` using atomic `create_new(true)`.
+/// Cleans up stale locks (> 5s old), retries up to 400ms in 20ms steps, fails open with `None`.
+pub fn acquire_state_lock(data_dir: &Path) -> Option<StateLockGuard> {
+    if !data_dir.exists() {
+        let _ = fs::create_dir_all(data_dir);
+    }
+    let lock_path = data_dir.join(".state.lock");
+    let stale_after = Duration::from_secs(5);
+
+    for attempt in 0..=20 {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(mut f) => {
+                let _ = write!(f, "{}", std::process::id());
+                return Some(StateLockGuard { path: lock_path });
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                if let Ok(meta) = fs::metadata(&lock_path) {
+                    if let Ok(modified) = meta.modified() {
+                        if modified
+                            .elapsed()
+                            .map(|el| el > stale_after)
+                            .unwrap_or(false)
+                        {
+                            let _ = fs::remove_file(&lock_path);
+                            continue;
+                        }
+                    }
+                }
+                if attempt < 20 {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn read_json_safe<T: DeserializeOwned>(file_path: &Path) -> Option<T> {
+    let raw = fs::read_to_string(file_path).ok()?;
+    serde_json::from_str::<T>(&raw).ok()
+}
+
+pub fn create_default_components_config() -> ComponentVisibilityConfig {
+    ComponentVisibilityConfig::default()
+}
+
+pub fn create_default_plugin_config() -> PluginConfig {
+    PluginConfig {
+        selected_item_id: DEFAULT_SELECTED_ITEM_ID.to_string(),
+        currency: CurrencyCode::USD,
+        vnd_rate: DEFAULT_VND_RATE,
+        bundle_threshold: 10,
+        audio: normalize_audio_bundles(&AudioSettings::default()),
+        theme: ThemeMode::Light,
+        language: LanguageCode::Vi,
+        ui_scale: UiScale::Default,
+        reduced_fx: false,
+        pricing_locked: false,
+        offline_manual_pricing: false,
+        auto_pricing_sync: true,
+        pricing_sync_interval_minutes: 360,
+        pricing_source_id: PricingRegistryId::Auto,
+        pricing_models: clone_snapshot_models(),
+        last_pricing_sync_at: SNAPSHOT_UPDATED_AT.to_string(),
+        last_pricing_source: PriceSource::LiteLlmSnapshot,
+        model_overrides: BTreeMap::new(),
+        overlay_auto_start: true,
+        always_show_icon: false,
+        inline_card_enabled: false,
+        include_subagents: true,
+        show_count_badge: true,
+        fall_distance_px: 0,
+        default_icon_anchor: RelativeAnchor::default(),
+        window_icon_offsets: BTreeMap::new(),
+        hidden_icons: BTreeMap::new(),
+        components: create_default_components_config(),
+        quota_scope: QuotaScope::PerCli,
+        daily_reset_overlay_at_midnight: true,
+        daily_summary_enabled: true,
+        daily_summary_hour: 22,
+        daily_summary_minute: 0,
+    }
+}
+
+pub fn create_default_plugin_state() -> PluginState {
+    PluginState {
+        accumulated_usd: 0.0,
+        session_count: 0,
+        total_spent_usd: 0.0,
+        total_input_tokens: 0,
+        total_cache_write_tokens: 0,
+        total_cache_read_tokens: 0,
+        total_output_tokens: 0,
+        total_thinking_tokens: 0,
+        cursors: BTreeMap::new(),
+        pending_turn: None,
+        recent_turns: Vec::new(),
+        sessions: BTreeMap::new(),
+        cli_pools: BTreeMap::new(),
+        active_date: local_date_today(),
+        window_to_session: BTreeMap::new(),
+        last_quota_snapshot: None,
+        updated_at: Utc::now().to_rfc3339(),
+    }
+}
+
+pub fn load_plugin_config(data_dir: &Path) -> PluginConfig {
+    let defaults = create_default_plugin_config();
+    let cfg_path = data_dir.join("config.json");
+    let Ok(raw_str) = fs::read_to_string(&cfg_path) else {
+        return defaults;
+    };
+    let Ok(raw_val) = serde_json::from_str::<Value>(&raw_str) else {
+        return defaults;
+    };
+    let Ok(mut stored) = serde_json::from_value::<PluginConfig>(raw_val.clone()) else {
+        return defaults;
+    };
+
+    // Migration 1: sync legacy top-level showCountBadge -> components.showCountBadge
+    let has_legacy_badge = raw_val
+        .get("showCountBadge")
+        .and_then(|v| v.as_bool());
+    let has_comp_badge = raw_val
+        .get("components")
+        .and_then(|c| c.get("showCountBadge"))
+        .and_then(|v| v.as_bool())
+        .is_some();
+    if let Some(legacy_val) = has_legacy_badge {
+        if !has_comp_badge {
+            stored.components.show_count_badge = legacy_val;
+        }
+    }
+    stored.show_count_badge = stored.components.show_count_badge;
+
+    // Migration 2: merge pricingModels (latest 2026 flagships first, preserve overrides/live rates & extra models)
+    let has_stored_models = raw_val
+        .get("pricingModels")
+        .and_then(|v| v.as_array())
+        .map(|a| !a.is_empty())
+        .unwrap_or(false);
+    stored.pricing_models = if !has_stored_models {
+        defaults.pricing_models.clone()
+    } else {
+        let stored_by_id: HashMap<&str, &ModelPricing> = stored
+            .pricing_models
+            .iter()
+            .map(|m| (m.id.as_str(), m))
+            .collect();
+        let defaults_by_id: HashSet<&str> = defaults
+            .pricing_models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect();
+
+        let mut merged_list: Vec<ModelPricing> = defaults
+            .pricing_models
+            .iter()
+            .map(|def_model| {
+                if let Some(existing) = stored_by_id.get(def_model.id.as_str()) {
+                    if existing.is_custom_override == Some(true)
+                        || existing.source != PriceSource::LiteLlmSnapshot
+                    {
+                        return (*existing).clone();
+                    }
+                }
+                def_model.clone()
+            })
+            .collect();
+
+        // Preserve any user custom models or dynamically discovered live models (unshift order)
+        for extra in &stored.pricing_models {
+            if !defaults_by_id.contains(extra.id.as_str()) {
+                merged_list.insert(0, extra.clone());
+            }
+        }
+        merged_list
+    };
+
+    // Migration 3: normalize audio bundles & migrate legacy customSounds
+    stored.audio = normalize_audio_bundles(&stored.audio);
+
+    // Migration 4: validate pricingSourceId fallback to Auto if missing/invalid & clamp intervals/times
+    if raw_val.get("pricingSourceId").is_none() {
+        stored.pricing_source_id = PricingRegistryId::Auto;
+    }
+    stored.pricing_sync_interval_minutes = stored.pricing_sync_interval_minutes.clamp(15, 10_080);
+    stored.daily_summary_hour = stored.daily_summary_hour.min(23);
+    stored.daily_summary_minute = stored.daily_summary_minute.min(59);
+
+    // Migration 5: auto-migrate removed legacy default item IDs (e.g. 'coffee') to 'pho-viet'
+    let all_items = get_all_catalog_items(data_dir);
+    if !all_items.iter().any(|item| item.id == stored.selected_item_id) {
+        stored.selected_item_id = DEFAULT_SELECTED_ITEM_ID.to_string();
+    }
+
+    stored
+}
+
+pub fn save_plugin_config(config: &PluginConfig, data_dir: &Path) -> std::io::Result<()> {
+    atomic_write_json(&data_dir.join("config.json"), config)
+}
+
+pub fn load_plugin_state(data_dir: &Path) -> PluginState {
+    let state_path = data_dir.join("state.json");
+    let mut merged = read_json_safe::<PluginState>(&state_path)
+        .unwrap_or_else(create_default_plugin_state);
+
+    // One-time safe migration from legacy agy PLUGIN_DATA state.json ONLY for the canonical user config dir
+    let env_home_unset = env::var("QUOTA_MEMES_HOME")
+        .map(|s| s.trim().is_empty())
+        .unwrap_or(true);
+    let canonical_dir = get_data_dir();
+    let is_canonical = data_dir == canonical_dir;
+
+    if env_home_unset
+        && is_canonical
+        && merged.total_spent_usd == 0.0
+        && merged.sessions.is_empty()
+    {
+        if let Some(home) = dirs::home_dir() {
+            let legacy_path = home
+                .join(".gemini")
+                .join("antigravity-cli")
+                .join("plugin_data")
+                .join("quota-memes")
+                .join("state.json");
+            if legacy_path.parent() != Some(data_dir) {
+                if let Some(legacy) = read_json_safe::<PluginState>(&legacy_path) {
+                    if legacy.total_spent_usd > 0.0 || !legacy.sessions.is_empty() {
+                        merged = legacy;
+                        let _ = atomic_write_json(&state_path, &merged);
+                    }
+                }
+            }
+        }
+    }
+
+    merged
+}
+
+pub fn save_plugin_state(state: &PluginState, data_dir: &Path) -> std::io::Result<()> {
+    let mut to_save = state.clone();
+    to_save.updated_at = Utc::now().to_rfc3339();
+    atomic_write_json(&data_dir.join("state.json"), &to_save)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SessionBucketMeta {
+    pub app_id: Option<TrackedAppId>,
+    pub label: Option<String>,
+    pub window_address: Option<String>,
+    pub last_model: Option<String>,
+    pub provenance_label: Option<String>,
+}
+
+pub fn get_or_create_session_bucket<'a>(
+    state: &'a mut PluginState,
+    session_key: &str,
+    meta: SessionBucketMeta,
+) -> &'a mut SessionBucket {
+    let now = Utc::now().to_rfc3339();
+    if state.sessions.contains_key(session_key) {
+        let existing = state.sessions.get_mut(session_key).unwrap();
+        if let Some(addr) = meta.window_address {
+            existing.window_address = Some(addr);
+        }
+        if let Some(app_id) = meta.app_id {
+            if existing.app_id == TrackedAppId::Unknown {
+                existing.app_id = app_id;
+            }
+        }
+        if let Some(label) = meta.label {
+            existing.label = label;
+        }
+        if let Some(model) = meta.last_model {
+            existing.last_model = model;
+        }
+        if let Some(prov) = meta.provenance_label {
+            existing.provenance_label = prov;
+        }
+        existing.updated_at = now;
+        return existing;
+    }
+
+    let created = SessionBucket {
+        session_key: session_key.to_string(),
+        app_id: meta.app_id.unwrap_or(TrackedAppId::AntigravityCli),
+        label: meta.label.unwrap_or_else(|| session_key.to_string()),
+        window_address: meta.window_address,
+        accumulated_usd: 0.0,
+        session_count: 0,
+        total_spent_usd: 0.0,
+        total_input_tokens: 0,
+        total_cache_write_tokens: 0,
+        total_cache_read_tokens: 0,
+        total_output_tokens: 0,
+        total_thinking_tokens: 0,
+        last_model: meta.last_model.unwrap_or_else(|| "unknown-model".to_string()),
+        provenance_label: meta
+            .provenance_label
+            .unwrap_or_else(|| "Snapshot Chuẩn".to_string()),
+        updated_at: now,
+    };
+    state.sessions.insert(session_key.to_string(), created);
+    state.sessions.get_mut(session_key).unwrap()
+}
+
+pub fn get_or_create_cli_pool(
+    state: &mut PluginState,
+    app_id: TrackedAppId,
+    meta: SessionBucketMeta,
+) -> &mut SessionBucket {
+    let key = app_id.as_str().to_string();
+    let now = Utc::now().to_rfc3339();
+    if state.cli_pools.contains_key(&key) {
+        let existing = state.cli_pools.get_mut(&key).unwrap();
+        if let Some(addr) = meta.window_address {
+            existing.window_address = Some(addr);
+        }
+        if let Some(label) = meta.label {
+            existing.label = label;
+        }
+        if let Some(model) = meta.last_model {
+            existing.last_model = model;
+        }
+        if let Some(prov) = meta.provenance_label {
+            existing.provenance_label = prov;
+        }
+        existing.updated_at = now;
+        return existing;
+    }
+
+    let created = SessionBucket {
+        session_key: format!("cli:{}", key),
+        app_id,
+        label: meta.label.unwrap_or_else(|| key.clone()),
+        window_address: meta.window_address,
+        accumulated_usd: 0.0,
+        session_count: 0,
+        total_spent_usd: 0.0,
+        total_input_tokens: 0,
+        total_cache_write_tokens: 0,
+        total_cache_read_tokens: 0,
+        total_output_tokens: 0,
+        total_thinking_tokens: 0,
+        last_model: meta.last_model.unwrap_or_else(|| "unknown-model".to_string()),
+        provenance_label: meta
+            .provenance_label
+            .unwrap_or_else(|| "Snapshot Chuẩn".to_string()),
+        updated_at: now,
+    };
+    state.cli_pools.insert(key.clone(), created);
+    state.cli_pools.get_mut(&key).unwrap()
+}
+
+pub fn load_custom_items(data_dir: &Path) -> Vec<CatalogItem> {
+    let path = data_dir.join("custom-items.json");
+    let Some(items) = read_json_safe::<Vec<CatalogItem>>(&path) else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter(|i| !i.id.is_empty() && !i.name.is_empty() && i.price_usd.is_finite())
+        .collect()
+}
+
+pub fn save_custom_items(items: &[CatalogItem], data_dir: &Path) -> std::io::Result<()> {
+    atomic_write_json(&data_dir.join("custom-items.json"), &items)
+}
+
+pub fn get_all_catalog_items(data_dir: &Path) -> Vec<CatalogItem> {
+    let mut items = default_items();
+    items.extend(load_custom_items(data_dir));
+    items
+}
+
+pub fn get_active_catalog_item(config: &PluginConfig, data_dir: &Path) -> CatalogItem {
+    let all = get_all_catalog_items(data_dir);
+    all.iter()
+        .find(|item| item.id == config.selected_item_id)
+        .cloned()
+        .or_else(|| {
+            default_items()
+                .into_iter()
+                .find(|item| item.id == DEFAULT_SELECTED_ITEM_ID)
+        })
+        .unwrap_or_else(|| default_items().into_iter().next().unwrap())
+}
+
+pub fn reset_single_session_state(session_key: &str, data_dir: &Path) -> PluginState {
+    let mut state = load_plugin_state(data_dir);
+    let now = Utc::now().to_rfc3339();
+    let pool_key = session_key.strip_prefix("cli:").unwrap_or(session_key);
+    if let Some(pool) = state.cli_pools.get_mut(pool_key) {
+        pool.accumulated_usd = 0.0;
+        pool.session_count = 0;
+        pool.total_spent_usd = 0.0;
+        pool.total_input_tokens = 0;
+        pool.total_cache_write_tokens = 0;
+        pool.total_cache_read_tokens = 0;
+        pool.total_output_tokens = 0;
+        pool.total_thinking_tokens = 0;
+        pool.updated_at = now.clone();
+    }
+    if let Some(target) = state.sessions.get_mut(session_key) {
+        target.accumulated_usd = 0.0;
+        target.session_count = 0;
+        target.total_spent_usd = 0.0;
+        target.total_input_tokens = 0;
+        target.total_cache_write_tokens = 0;
+        target.total_cache_read_tokens = 0;
+        target.total_output_tokens = 0;
+        target.total_thinking_tokens = 0;
+        target.updated_at = now;
+    }
+    let _ = save_plugin_state(&state, data_dir);
+    state
+}
+
+pub fn reset_session_state(data_dir: &Path) -> PluginState {
+    let prev = load_plugin_state(data_dir);
+    let mut fresh = create_default_plugin_state();
+    fresh.cursors = prev.cursors;
+    fresh.window_to_session = prev.window_to_session;
+    fresh.last_quota_snapshot = prev.last_quota_snapshot;
+    if !prev.active_date.is_empty() {
+        fresh.active_date = prev.active_date;
+    }
+    let _ = save_plugin_state(&fresh, data_dir);
+    fresh
+}

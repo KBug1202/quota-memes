@@ -91,6 +91,7 @@ export interface StudioStrings {
   tabDisplay: string;
   tabCustomize: string;
   tabSessions: string;
+  tabDaily: string;
   tabPolicy: string;
   perItem: string;
   spent: string;
@@ -180,6 +181,14 @@ export interface StudioStrings {
   syncBtn: string;
   offlineManualToggle: string;
   offlineManualDesc: string;
+  autoPricingToggle: string;
+  autoPricingDesc: string;
+  pricingIntervalLabel: string;
+  intervalShort15m: string;
+  intervalShort1h: string;
+  intervalShort6h: string;
+  intervalShort12h: string;
+  intervalShort24h: string;
   inputPer1M: string;
   cacheWritePer1M: string;
   cacheReadPer1M: string;
@@ -201,7 +210,6 @@ export interface StudioStrings {
   sessionIconHiddenBadge: string;
   policyHeaderTitle: string;
   policyHeaderSubtitle: string;
-  policyTrustBadges: string[];
   policyLocalDataTitle: string;
   policyLocalDataItems: Array<{ title: string; detail: string }>;
   policyNetworkTitle: string;
@@ -216,9 +224,9 @@ export interface StudioStrings {
   policyPermissionsItems: Array<{ title: string; detail: string }>;
   policyControlsTitle: string;
   policyOfflineActiveBadge: string;
+  policyAutoSyncBadge: (intervalLabel: string) => string;
   policyManualOnlyBadge: string;
   policyOpenFileNote: string;
-  policyViewFullBtn: string;
   syncLockedMsg: string;
   syncOfflineModeMsg: string;
   syncDoneDiffMsg: (n: number) => string;
@@ -228,6 +236,45 @@ export interface StudioStrings {
   savedCustomPriceMsg: (name: string) => string;
   restoredPriceMsg: (name: string) => string;
   addedCustomModelMsg: (name: string) => string;
+  // Daily Summary & Heatmap + Per-CLI Quota Scope
+  dailyPanelTitle: string;
+  dailyPeriodYear: string;
+  dailyPeriodMonth: string;
+  dailyPeriodDay: string;
+  dailyMetricTokens: string;
+  dailyMetricCost: string;
+  dailyKpiTotal: string;
+  dailyKpiCurrentStreak: string;
+  dailyKpiLongestStreak: string;
+  dailyKpiActiveDays: string;
+  dailyDaysUnit: string;
+  dailyLess: string;
+  dailyMore: string;
+  dailyHeroTitle: string;
+  dailyNoActivity: string;
+  dailyBreakdownCli: string;
+  dailyBreakdownModel: string;
+  dailyInputLabel: string;
+  dailyCacheLabel: string;
+  dailyOutputLabel: string;
+  dailyTurnsLabel: string;
+  dailyControlsTitle: string;
+  dailyResetMidnightLabel: string;
+  dailyResetMidnightDesc: string;
+  dailySummaryNotifLabel: string;
+  dailySummaryNotifDesc: string;
+  dailySummaryTimeLabel: string;
+  quotaScopeLabel: string;
+  quotaScopePerCli: string;
+  quotaScopePerSession: string;
+  quotaScopeDesc: string;
+  sessionsPooledTitle: string;
+  sessionsIndividualTitle: string;
+  sessionsViewPooledBtn: string;
+  sessionsViewIndividualBtn: string;
+  noCliPools: string;
+  dailyWeekdaysShort: [string, string, string, string, string, string, string];
+  dailyMonthsShort: string[];
 }
 
 export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
@@ -247,6 +294,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     tabDisplay: 'Hiển thị',
     tabCustomize: 'Tùy biến & AI',
     tabSessions: 'Phiên & Giá',
+    tabDaily: 'Tổng kết',
     tabPolicy: 'Chính sách',
     perItem: '/ món',
     spent: 'Đã tiêu',
@@ -335,7 +383,15 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     lockPricingTitle: 'Khóa / Mở khóa bảng giá',
     syncBtn: 'Đồng bộ',
     offlineManualToggle: 'Chế độ Ngoại tuyến — Tắt cập nhật giá từ server',
-    offlineManualDesc: 'Chặn toàn bộ request tới OpenRouter; chỉ dùng giá nhập tay bên dưới.',
+    offlineManualDesc: 'Chặn toàn bộ request tới server giá; chỉ dùng giá snapshot & nhập tay bên dưới.',
+    autoPricingToggle: 'Tự động cập nhật giá model',
+    autoPricingDesc: 'Tự đồng bộ bảng giá định kỳ khi chế độ Ngoại tuyến & Khóa giá đang tắt.',
+    pricingIntervalLabel: 'Chu kỳ cập nhật',
+    intervalShort15m: '15p',
+    intervalShort1h: '1h',
+    intervalShort6h: '6h',
+    intervalShort12h: '12h',
+    intervalShort24h: '24h',
     inputPer1M: 'Input ($/1M)',
     cacheWritePer1M: 'Cache Write ($/1M)',
     cacheReadPer1M: 'Cache Read ($/1M)',
@@ -348,7 +404,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     privacyPanel: 'Chính sách Quyền riêng tư & Kết nối Mạng',
     privacySummary: 'Xưởng Quy Đổi Token chạy cục bộ (không host web, không gửi prompt/code, 0 telemetry).',
     privacyBullets: [
-      'Nguồn giá uy tín (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): chỉ gọi khi bạn bấm Đồng bộ hoặc chạy quota-meme sync; chặn 100% khi bật Chế độ Ngoại tuyến.',
+      'Nguồn giá uy tín (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): tự động cập nhật định kỳ theo chu kỳ bạn chọn (mặc định 6h) khi tắt Ngoại tuyến & Khóa giá, hoặc khi bạn bấm Đồng bộ; chặn 100% khi bật Chế độ Ngoại tuyến.',
       'URL ảnh tùy chỉnh: chỉ tải khi bạn tự dán liên kết https:// trong hộp thoại Nhập ảnh.',
       'Hạn mức agy usage: đọc cục bộ từ CLI agy trên máy bạn; lịch sử hội thoại không bao giờ rời khỏi máy.',
       'Xem chi tiết tại tệp PRIVACY.md trong thư mục dự án.',
@@ -360,41 +416,32 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     hideThisSessionIconTitle: 'Ẩn riêng icon của phiên/cửa sổ này',
     showThisSessionIconTitle: 'Hiện lại icon của phiên/cửa sổ này',
     sessionIconHiddenBadge: 'Đang ẩn',
-    policyHeaderTitle: 'Cam kết Quyền riêng tư & Minh bạch Bảo mật',
+    policyHeaderTitle: 'Quyền riêng tư & Kết nối mạng',
     policyHeaderSubtitle:
-      'Xưởng Quy Đổi Token được thiết kế theo nguyên tắc 100% cục bộ (Local-First): dữ liệu hội thoại, prompt và mã nguồn của bạn không bao giờ rời khỏi máy tính.',
-    policyTrustBadges: [
-      '100% Cục bộ · Không mở web server',
-      '0 Telemetry · 0 Analytics',
-      'Không tải prompt hay mã nguồn',
-      'Có công tắc Ngoại tuyến chặn 100% mạng',
-    ],
-    policyLocalDataTitle: '1. Dữ liệu chỉ đọc & lưu trữ trên máy bạn',
+      'Hội thoại, prompt và mã nguồn luôn ở trên máy bạn (0 telemetry, 0 web server). Ứng dụng chỉ gửi request lấy bảng giá model công khai trừ khi bật Chế độ Ngoại tuyến.',
+    policyLocalDataTitle: '1. Dữ liệu cục bộ',
     policyLocalDataItems: [
       {
-        title: 'Chỉ đọc số liệu token & tên model',
-        detail:
-          'Plugin chỉ đọc số lượng token tiêu thụ và tên model từ log cục bộ của Antigravity, Claude Code, Codex, Gemini CLI, Cline/Roo Code. Nội dung hội thoại và mã nguồn không bao giờ bị sao chép hay gửi đi.',
+        title: 'Chỉ đọc số token & tên model',
+        detail: 'Đọc từ log cục bộ; không sao chép hay gửi prompt/mã nguồn.',
       },
       {
-        title: 'Thư mục lưu trữ duy nhất do bạn kiểm soát',
-        detail:
-          'Toàn bộ cấu hình (config.json), thống kê phiên (state.json), ảnh tự nhập (custom-items.json) và âm thanh cá nhân (sounds/) nằm gọn trong ~/.config/quota-memes/ (Linux) hoặc %APPDATA%\\quota-memes\\ (Windows).',
+        title: 'Lưu tại 1 thư mục duy nhất',
+        detail: '~/.config/quota-memes/ (Linux) hoặc %APPDATA%\\quota-memes\\ (Windows).',
       },
       {
-        title: 'Giao tiếp nội bộ khép kín (không mở cổng LAN/Internet)',
-        detail:
-          'CLI, cửa sổ Cài đặt và Overlay chỉ trao đổi qua Unix Domain Socket ($XDG_RUNTIME_DIR/quota-memes.sock) trên Linux hoặc loopback nội bộ 127.0.0.1 trên Windows.',
+        title: 'IPC nội bộ khép kín',
+        detail: 'Chỉ giao tiếp qua Unix socket (Linux) hoặc 127.0.0.1 (Windows).',
       },
     ],
-    policyNetworkTitle: '2. Minh bạch 100% mọi kết nối mạng có thể phát sinh',
+    policyNetworkTitle: '2. Kết nối mạng ra ngoài',
     policyNetworkCols: ['Đích kết nối', 'Mục đích', 'Khi nào chạy', 'Cách kiểm soát / Tắt'],
     policyNetworkRows: [
       {
         target: 'models.dev · OpenRouter · BerriAI/LiteLLM',
         purpose: 'Cập nhật bảng giá $/1M token mới nhất cho các model AI.',
-        trigger: 'Chỉ khi bạn chủ động bấm "Đồng bộ" hoặc chạy quota-meme sync (không chạy ngầm).',
-        control: 'Bật "Chế độ Ngoại tuyến" để chặn 100% mọi request.',
+        trigger: 'Tự động định kỳ mỗi N giờ (mặc định 6h) khi bật "Tự động cập nhật giá" và tắt Ngoại tuyến/Khóa giá, hoặc khi bấm "Đồng bộ" / quota-meme sync.',
+        control: 'Tắt "Tự động cập nhật giá" để chỉ chạy thủ công, hoặc bật "Chế độ Ngoại tuyến" để chặn 100% request.',
       },
       {
         target: 'URL ảnh https://... (Nhập ảnh)',
@@ -415,29 +462,23 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
         control: 'Có thể ẩn thẻ hạn mức trong mục Tùy biến.',
       },
     ],
-    policyPermissionsTitle: '3. Quyền hệ thống & Lý do cần sử dụng',
+    policyPermissionsTitle: '3. Quyền hệ thống',
     policyPermissionsItems: [
       {
-        title: 'Đọc vị trí khung cửa sổ (hyprctl / Win32 EnumWindows)',
-        detail:
-          'Chỉ dùng để biết tọa độ X/Y và kích thước cửa sổ CLI/IDE nhằm gắn đúng icon vào góc cửa sổ đó. Tuyệt đối KHÔNG chụp màn hình, KHÔNG ghi lại phím bấm (keylogger).',
+        title: 'Tọa độ cửa sổ (hyprctl / Win32 EnumWindows)',
+        detail: 'Chỉ để gắn icon vào góc cửa sổ AI — không chụp màn hình, không keylogger.',
       },
       {
-        title: 'Phát âm thanh (pw-play / paplay / winsound)',
-        detail:
-          'Chỉ phát hiệu ứng âm thanh tiến độ và rơi vật phẩm theo gói bạn chọn. Tuyệt đối KHÔNG truy cập hay ghi âm microphone.',
-      },
-      {
-        title: 'Ẩn từng icon độc lập',
-        detail:
-          'Bạn có thể ẩn riêng icon trên bất kỳ cửa sổ nào bằng chuột phải -> "Ẩn icon này" mà không ảnh hưởng đến các cửa sổ khác.',
+        title: 'Phát âm thanh (Rust rodio / CPAL)',
+        detail: 'Chỉ phát hiệu ứng âm thanh — không truy cập microphone.',
       },
     ],
-    policyControlsTitle: '4. Điều khiển Quyền riêng tư nhanh',
+    policyControlsTitle: '4. Chế độ Ngoại tuyến',
     policyOfflineActiveBadge: 'Chế độ Ngoại tuyến ĐANG BẬT · Chặn 100% request giá',
+    policyAutoSyncBadge: (intervalLabel) =>
+      `Tự động cập nhật giá mỗi ${intervalLabel} · Ngoại tuyến sẽ chặn 100%`,
     policyManualOnlyBadge: 'Mạng chỉ chạy thủ công khi bạn bấm Đồng bộ',
-    policyOpenFileNote: 'Tài liệu chính sách đầy đủ được lưu cùng mã nguồn tại tệp PRIVACY.md.',
-    policyViewFullBtn: 'Đọc đầy đủ Chính sách & Bảo mật',
+    policyOpenFileNote: 'Chi tiết đầy đủ nằm tại tệp PRIVACY.md trong mã nguồn.',
     syncLockedMsg: 'Bảng giá đang khóa.',
     syncOfflineModeMsg: 'Chế độ Ngoại tuyến đang bật — đã chặn mọi request đồng bộ giá.',
     syncDoneDiffMsg: (n) => `Đã đồng bộ · ${n} model đổi giá.`,
@@ -448,6 +489,44 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     savedCustomPriceMsg: (name) => `Đã lưu đủ 4 cột giá thủ công cho ${name}.`,
     restoredPriceMsg: (name) => `Đã khôi phục giá chuẩn cho ${name}.`,
     addedCustomModelMsg: (name) => `Đã thêm model tùy chỉnh ${name}.`,
+    dailyPanelTitle: 'Tổng kết & Bản đồ nhiệt Token',
+    dailyPeriodYear: 'Năm',
+    dailyPeriodMonth: 'Tháng',
+    dailyPeriodDay: 'Ngày',
+    dailyMetricTokens: 'Token',
+    dailyMetricCost: 'Chi phí / Vật phẩm',
+    dailyKpiTotal: 'Tổng trong kỳ',
+    dailyKpiCurrentStreak: 'Chuỗi hiện tại',
+    dailyKpiLongestStreak: 'Chuỗi dài nhất',
+    dailyKpiActiveDays: 'Ngày hoạt động',
+    dailyDaysUnit: 'ngày',
+    dailyLess: 'Ít',
+    dailyMore: 'Nhiều',
+    dailyHeroTitle: 'Chi tiết ngày đang chọn',
+    dailyNoActivity: 'Chưa có token nào được ghi nhận trong ngày này.',
+    dailyBreakdownCli: 'Phân bổ theo CLI / App',
+    dailyBreakdownModel: 'Phân bổ theo Model AI',
+    dailyInputLabel: 'Input',
+    dailyCacheLabel: 'Cache',
+    dailyOutputLabel: 'Output',
+    dailyTurnsLabel: 'lượt',
+    dailyControlsTitle: 'Cài đặt Tổng kết ngày & Gộp Quota CLI',
+    dailyResetMidnightLabel: 'Tự đặt lại Overlay lúc 00:00 mỗi ngày',
+    dailyResetMidnightDesc: 'Tự động reset bộ đếm nổi sang ngày mới lúc nửa đêm (lịch sử ngày cũ vẫn được lưu trọn vẹn).',
+    dailySummaryNotifLabel: 'Thông báo Tổng kết cuối ngày',
+    dailySummaryNotifDesc: 'Hiển thị tổng chi phí, token & số vật phẩm quy đổi cuối ngày theo giờ chọn.',
+    dailySummaryTimeLabel: 'Giờ tổng kết',
+    quotaScopeLabel: 'Phạm vi tính Quota',
+    quotaScopePerCli: 'Gộp chung theo CLI (Mặc định)',
+    quotaScopePerSession: 'Chi tiết từng phiên',
+    quotaScopeDesc: 'Gộp chung tất cả cửa sổ cùng một CLI (VD: Antigravity, Claude Code) vào một bộ đếm thống nhất.',
+    sessionsPooledTitle: 'Quota gộp chung theo CLI',
+    sessionsIndividualTitle: 'Phiên AI riêng lẻ',
+    sessionsViewPooledBtn: 'Gộp theo CLI',
+    sessionsViewIndividualBtn: 'Từng phiên',
+    noCliPools: 'Chưa có CLI nào ghi nhận token hôm nay.',
+    dailyWeekdaysShort: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'],
+    dailyMonthsShort: ['Th1', 'Th2', 'Th3', 'Th4', 'Th5', 'Th6', 'Th7', 'Th8', 'Th9', 'Th10', 'Th11', 'Th12'],
   },
   en: {
     loading: 'Loading Settings...',
@@ -465,6 +544,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     tabDisplay: 'Display',
     tabCustomize: 'Customize & AI',
     tabSessions: 'Sessions & Pricing',
+    tabDaily: 'Daily',
     tabPolicy: 'Policy',
     perItem: '/ item',
     spent: 'Spent',
@@ -553,7 +633,15 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     lockPricingTitle: 'Lock / Unlock pricing',
     syncBtn: 'Sync',
     offlineManualToggle: 'Offline Mode — Disable server price updates',
-    offlineManualDesc: 'Blocks all requests to OpenRouter; uses only manual prices below.',
+    offlineManualDesc: 'Blocks all pricing server requests; uses only snapshot & manual prices below.',
+    autoPricingToggle: 'Auto-update model prices',
+    autoPricingDesc: 'Periodically syncs prices from models.dev / OpenRouter / LiteLLM when Offline & Lock are OFF.',
+    pricingIntervalLabel: 'Update interval',
+    intervalShort15m: '15m',
+    intervalShort1h: '1h',
+    intervalShort6h: '6h',
+    intervalShort12h: '12h',
+    intervalShort24h: '24h',
     inputPer1M: 'Input ($/1M)',
     cacheWritePer1M: 'Cache Write ($/1M)',
     cacheReadPer1M: 'Cache Read ($/1M)',
@@ -566,7 +654,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     privacyPanel: 'Privacy & Network Policy',
     privacySummary: 'Quota Memes runs locally (zero web server, zero prompt/code upload, zero telemetry).',
     privacyBullets: [
-      'Reputable pricing registries (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): called ONLY when you click Sync or run quota-meme sync; 100% blocked when Offline Mode is enabled.',
+      'Reputable pricing registries (models.dev/api.json · openrouter.ai/api/v1/models · BerriAI/litellm GitHub): auto-syncs on your chosen interval (default 6h) when Offline Mode & Pricing Lock are OFF, or manually via Sync; 100% blocked when Offline Mode is enabled.',
       'Custom Image URLs: fetched ONLY when you manually paste an https:// URL in Import Image.',
       'agy usage quota: executed locally via your agy CLI; conversation transcripts never leave your machine.',
       'See full details in PRIVACY.md in the repository root.',
@@ -578,41 +666,32 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     hideThisSessionIconTitle: 'Hide icon for this window/session only',
     showThisSessionIconTitle: 'Restore icon for this window/session',
     sessionIconHiddenBadge: 'Hidden',
-    policyHeaderTitle: 'Privacy & Security Transparency Policy',
+    policyHeaderTitle: 'Privacy & Network Policy',
     policyHeaderSubtitle:
-      'Quota Memes is built 100% Local-First: your AI conversations, prompts, and source code never leave your machine.',
-    policyTrustBadges: [
-      '100% Local · Zero Web Server',
-      '0 Telemetry · 0 Analytics',
-      'Zero Prompt or Code Uploads',
-      'One-Click Offline Kill Switch',
-    ],
-    policyLocalDataTitle: '1. Data Read & Stored Strictly on Your Machine',
+      'Conversations, prompts, and source code stay on your machine (zero telemetry, zero web server). Public model pricing is fetched from external registries unless Offline Mode is enabled.',
+    policyLocalDataTitle: '1. Local Data',
     policyLocalDataItems: [
       {
-        title: 'Token counts & model names only',
-        detail:
-          'The plugin reads only token usage metrics and model IDs from local logs (Antigravity, Claude Code, Codex, Gemini CLI, Cline/Roo Code). Prompt text and source code are never transmitted.',
+        title: 'Token counts & model IDs only',
+        detail: 'Read from local logs; prompt text and source code never leave your machine.',
       },
       {
-        title: 'Single user-controlled data folder',
-        detail:
-          'All settings (config.json), session stats (state.json), custom images (custom-items.json), and personal audio (sounds/) stay inside ~/.config/quota-memes/ (Linux) or %APPDATA%\\quota-memes\\ (Windows).',
+        title: 'Single data folder',
+        detail: '~/.config/quota-memes/ (Linux) or %APPDATA%\\quota-memes\\ (Windows).',
       },
       {
-        title: 'Closed local IPC (no LAN/Internet ports)',
-        detail:
-          'CLI, Settings, and Overlay communicate strictly over a local Unix Domain Socket ($XDG_RUNTIME_DIR/quota-memes.sock) on Linux or loopback-only 127.0.0.1 on Windows.',
+        title: 'Closed local IPC',
+        detail: 'Unix Domain Socket (Linux) or loopback 127.0.0.1 (Windows) only.',
       },
     ],
-    policyNetworkTitle: '2. Complete Outbound Network Transparency',
+    policyNetworkTitle: '2. Outbound Network Requests',
     policyNetworkCols: ['Endpoint / Action', 'Purpose', 'When It Runs', 'How to Disable'],
     policyNetworkRows: [
       {
         target: 'models.dev · OpenRouter · BerriAI/LiteLLM',
         purpose: 'Fetch latest $/1M token pricing rates for AI models.',
-        trigger: 'Manual only when clicking Sync or running quota-meme sync (never runs silently).',
-        control: 'Enable Offline Mode to block 100% of requests.',
+        trigger: 'Auto-syncs every N hours (default 6h) when Auto-update is ON and Offline/Lock are OFF, or manually via Sync / quota-meme sync.',
+        control: 'Turn off Auto-update for manual-only sync, or enable Offline Mode to block 100% of requests.',
       },
       {
         target: 'Custom Image URL (https://...)',
@@ -633,29 +712,23 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
         control: 'Hide quota card anytime in Customize tab.',
       },
     ],
-    policyPermissionsTitle: '3. System Permissions Explained',
+    policyPermissionsTitle: '3. System Permissions',
     policyPermissionsItems: [
       {
-        title: 'Window geometry queries (hyprctl / Win32 EnumWindows)',
-        detail:
-          'Used strictly to read AI window X/Y coordinates and size so icons anchor to each window corner. NEVER captures screenshots and NEVER logs keystrokes.',
+        title: 'Window geometry (hyprctl / Win32 EnumWindows)',
+        detail: 'Anchors icons to AI windows only — no screenshots, no keylogging.',
       },
       {
-        title: 'Audio playback (pw-play / paplay / winsound)',
-        detail:
-          'Used strictly to play progress and drop sound effects from your chosen bundle. NEVER accesses or records your microphone.',
-      },
-      {
-        title: 'Per-window icon hiding',
-        detail:
-          'Right-click any single icon and choose "Hide this icon" to turn off only that window while keeping all other windows active.',
+        title: 'Audio playback (Rust rodio / CPAL)',
+        detail: 'Plays sound effects only — never accesses your microphone.',
       },
     ],
-    policyControlsTitle: '4. Quick Privacy Controls',
+    policyControlsTitle: '4. Offline Mode',
     policyOfflineActiveBadge: 'Offline Mode ACTIVE · 100% of pricing requests blocked',
+    policyAutoSyncBadge: (intervalLabel) =>
+      `Auto-syncing prices every ${intervalLabel} · Offline Mode blocks 100%`,
     policyManualOnlyBadge: 'Network runs manually only when you click Sync',
-    policyOpenFileNote: 'Full policy documentation is bundled with the source code in PRIVACY.md.',
-    policyViewFullBtn: 'Read Full Privacy & Security Policy',
+    policyOpenFileNote: 'Full documentation is bundled in PRIVACY.md.',
     syncLockedMsg: 'Pricing is locked.',
     syncOfflineModeMsg: 'Offline Mode is active — all pricing sync requests blocked.',
     syncDoneDiffMsg: (n) => `Synced · ${n} model(s) updated.`,
@@ -666,6 +739,44 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     savedCustomPriceMsg: (name) => `Saved all 4 manual token rates for ${name}.`,
     restoredPriceMsg: (name) => `Restored default rates for ${name}.`,
     addedCustomModelMsg: (name) => `Added custom model ${name}.`,
+    dailyPanelTitle: 'Daily Summary & Token Heatmap',
+    dailyPeriodYear: 'Year',
+    dailyPeriodMonth: 'Month',
+    dailyPeriodDay: 'Day',
+    dailyMetricTokens: 'Tokens',
+    dailyMetricCost: 'Cost / Item',
+    dailyKpiTotal: 'Period Total',
+    dailyKpiCurrentStreak: 'Current Streak',
+    dailyKpiLongestStreak: 'Longest Streak',
+    dailyKpiActiveDays: 'Active Days',
+    dailyDaysUnit: 'days',
+    dailyLess: 'Less',
+    dailyMore: 'More',
+    dailyHeroTitle: 'Selected Day Breakdown',
+    dailyNoActivity: 'No AI token activity recorded for this day.',
+    dailyBreakdownCli: 'Breakdown by CLI / App',
+    dailyBreakdownModel: 'Breakdown by AI Model',
+    dailyInputLabel: 'Input',
+    dailyCacheLabel: 'Cache',
+    dailyOutputLabel: 'Output',
+    dailyTurnsLabel: 'turns',
+    dailyControlsTitle: 'Daily Rollover & Shared CLI Quota Settings',
+    dailyResetMidnightLabel: 'Auto-reset Overlay at midnight (00:00)',
+    dailyResetMidnightDesc: 'Starts a fresh floating counter each day at midnight while preserving full daily history.',
+    dailySummaryNotifLabel: 'End-of-day Summary Notification',
+    dailySummaryNotifDesc: 'Shows your daily spend, tokens & converted items at the scheduled time.',
+    dailySummaryTimeLabel: 'Summary time',
+    quotaScopeLabel: 'Quota Scope',
+    quotaScopePerCli: 'Pooled per CLI (Default)',
+    quotaScopePerSession: 'Per-session details',
+    quotaScopeDesc: 'Combines all windows of the same CLI (e.g., Antigravity, Claude Code) into a unified pool.',
+    sessionsPooledTitle: 'Unified Per-CLI Quota Pools',
+    sessionsIndividualTitle: 'Individual AI Sessions',
+    sessionsViewPooledBtn: 'Per-CLI Pools',
+    sessionsViewIndividualBtn: 'Individual Sessions',
+    noCliPools: 'No CLI pools have spent tokens yet today.',
+    dailyWeekdaysShort: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    dailyMonthsShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   },
 };
 
@@ -689,6 +800,9 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
       '  quota-meme always-show <on|off> | quota-meme offline <on|off> | quota-meme fall <80-500|bottom>',
       '  quota-meme icon-size <44-112> | quota-meme icon-opacity <35-100>',
       '  quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems> <on|off>',
+      '  quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]',
+      '  quota-meme quota-scope <per-cli|per-session> | quota-meme daily-reset <on|off> | quota-meme daily-summary <on|off|HH:MM>',
+      '  quota-meme auto-sync <on|off> | quota-meme sync-interval <15-10080>',
       '  quota-meme studio (opens native Settings window)',
       'Please apply the following customization for me:',
       '[Describe what you want to change here]',
@@ -707,6 +821,9 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
     '  quota-meme always-show <on|off> | quota-meme offline <on|off> | quota-meme fall <80-500|bottom>',
     '  quota-meme icon-size <44-112> | quota-meme icon-opacity <35-100>',
     '  quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems> <on|off>',
+    '  quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]',
+    '  quota-meme quota-scope <per-cli|per-session> | quota-meme daily-reset <on|off> | quota-meme daily-summary <on|off|HH:MM>',
+    '  quota-meme auto-sync <on|off> | quota-meme sync-interval <15-10080>',
     '  quota-meme studio (mở cửa sổ Cài đặt trực quan)',
     'Hãy thực hiện yêu cầu tùy chỉnh sau giúp tôi:',
     '[Nhập yêu cầu của bạn tại đây]',

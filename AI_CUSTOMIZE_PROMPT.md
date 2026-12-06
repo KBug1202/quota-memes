@@ -13,7 +13,7 @@ Bạn hãy giúp tôi tùy chỉnh ứng dụng "Xưởng Quy Đổi Token (Quot
 
 Thông tin hệ thống:
 - Thư mục dữ liệu duy nhất: ~/.config/quota-memes/ (Linux) hoặc %APPDATA%\quota-memes\ (Windows)
-- Tệp cấu hình: config.json | Vật phẩm tự nhập: custom-items.json
+- Tệp cấu hình: config.json | Lịch sử ngày: daily-history.json | Vật phẩm tự nhập: custom-items.json
 - Âm thanh cá nhân cô lập theo từng gói: sounds/<bundleId>/{ui,progress,stamp,bounce}.wav
 - Mọi thay đổi qua lệnh CLI `quota-meme` sẽ tự động đồng bộ tức thì 2 chiều lên TẤT CẢ icon và cửa sổ Cài đặt.
 
@@ -40,7 +40,13 @@ Các lệnh điều khiển có sẵn:
    quota-meme icon <list|hide <key> [nhãn]|show <key|all>>
 4. Bật/tắt từng component tổng thể:
    quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems|showStudioActiveBar|showStudioQuotaCard> <on|off>
-5. Chế độ ngoại tuyến (chặn 100% request đồng bộ giá, chỉ dùng giá nhập tay):
+5. Tổng kết cuối ngày, gộp quota CLI & tự động cập nhật giá:
+   quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]
+   quota-meme quota-scope <per-cli|per-session>
+   quota-meme daily-reset <on|off>
+   quota-meme daily-summary <on|off|HH:MM>
+   quota-meme auto-sync <on|off>
+   quota-meme sync-interval <15-10080>
    quota-meme offline <on|off>
 6. Mở Cài đặt trực quan:
    quota-meme studio
@@ -58,7 +64,7 @@ Please help me customize "Quota Memes" — an AI token-to-item desktop overlay &
 
 System details:
 - Single canonical data dir: ~/.config/quota-memes/ (Linux) or %APPDATA%\quota-memes\ (Windows)
-- Files: config.json | custom-items.json | sounds/<bundleId>/{ui,progress,stamp,bounce}.wav
+- Files: config.json | daily-history.json | custom-items.json | sounds/<bundleId>/{ui,progress,stamp,bounce}.wav
 - Every `quota-meme` CLI command syncs live in both directions across ALL visible overlay icons and Settings.
 
 Available CLI commands:
@@ -84,7 +90,13 @@ Available CLI commands:
    quota-meme icon <list|hide <key> [label]|show <key|all>>
 4. Toggle any UI/overlay component live:
    quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems|showStudioActiveBar|showStudioQuotaCard> <on|off>
-5. Offline manual pricing mode (blocks 100% of pricing requests):
+5. Daily summary, shared CLI quota & auto-updating model pricing:
+   quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]
+   quota-meme quota-scope <per-cli|per-session>
+   quota-meme daily-reset <on|off>
+   quota-meme daily-summary <on|off|HH:MM>
+   quota-meme auto-sync <on|off>
+   quota-meme sync-interval <15-10080>
    quota-meme offline <on|off>
 6. Open native Settings window:
    quota-meme studio

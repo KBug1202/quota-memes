@@ -10,7 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint:antipatterns": "node scripts/audit-antipatterns.mjs",
-    "verify": "npm run typecheck && npm run test && npm run lint:antipatterns && npm run build && npm run build:plugin"
+    "verify": "npm run typecheck && npm run test && npm run lint:antipatterns && npm run build && cargo test --workspace && npm run build:plugin"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

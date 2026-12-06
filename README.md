@@ -6,11 +6,11 @@
 
 **Turn real-time AI coding token spend into real-world items filling up and raining inside every AI CLI & IDE window.**
 
-*100% Local-First for **Windows 11 / 10** and **Linux (Hyprland / Wayland)** — zero web server, zero telemetry, zero code upload.*
+*Local-First for **Windows 11 / 10** and **Linux (Hyprland / Wayland)** — zero web server, zero telemetry, zero code upload. Public model token prices auto-sync from `models.dev` / `OpenRouter` / `LiteLLM` (toggle **Offline Mode** anytime to block 100% of network requests).*
 
 [![GitHub Stars](https://img.shields.io/github/stars/KBug16507/quota-memes?style=for-the-badge&logo=github&color=E5B33A)](https://github.com/KBug16507/quota-memes)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%2011%2F10%20%7C%20Linux-1F8260?style=for-the-badge)](#quick-start)
-[![Local-First](https://img.shields.io/badge/Privacy-100%25%20Local--First-256FA8?style=for-the-badge)](./PRIVACY.md)
+[![Local-First](https://img.shields.io/badge/Privacy-Local--First%20%7C%20Zero%20Telemetry-256FA8?style=for-the-badge)](./PRIVACY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-241C14?style=for-the-badge)](./LICENSE)
 
 </div>
@@ -55,55 +55,73 @@
 
 ## Quick Start
 
-> **Requirements:** [Node.js](https://nodejs.org/) `>= 20` & [Python 3](https://www.python.org/).  
-> Automatically tracks **Antigravity (`agy`)**, **Claude Code**, **OpenAI Codex**, **Gemini CLI**, and **VS Code / Cursor (`Cline` & `Roo Code`)**.
+> **Pure-Rust Native Runtime** — **zero Node.js**, **zero Python**, **zero `ffmpeg`**, and **zero `powershell.exe`** required at runtime!  
+> Automatically tracks **Antigravity (`agy` — including subagents, `/swarm` workers & workflows)**, **Claude Code (including `subagents/`)**, **OpenAI Codex**, **Gemini CLI**, and **VS Code / Cursor (`Cline` & `Roo Code`)**.
 
-### Windows 11 / 10 (PowerShell)
+### Key Highlights
+- **One-Click Windows Experience**: Double-click **`QuotaMemes.exe`** (or install via **`QuotaMemes-Setup-Windows.exe`** — no Admin/UAC needed) to launch the per-window overlay + **Windows System Tray** + Settings Studio with zero terminal windows.
+- **Shared Per-CLI Quota Pooling (Default)**: All agents, subagents, `/swarm` workers, and sessions inside the same CLI (`Antigravity CLI`, `Claude Code`, `Codex`, `Gemini CLI`) pool into one unified quota counter on every window of that CLI, with a 1-click switch to inspect per-session details.
+- **Continuous Auto-Updating Model Pricing**: Automatically refreshes model token rates from `models.dev`, `OpenRouter`, and `LiteLLM` on a configurable schedule (`15m`–`24h`, default `6h`) and discovers newly released models on first use — while respecting **Offline Mode** (blocks 100% of network calls) and never overwriting manual overrides.
+- **End-of-Day Summary & GitHub-Style Contribution Heatmap**: View daily, monthly, and yearly token density heatmaps (5 intensity levels, toggle between **Tokens** and **Cost/Items**), lossless live conversion into your selected item, streaks, automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
+
+### Windows 11 / 10 (One-Click — Recommended for Everyone)
+
+1. Download **`QuotaMemes-Setup-Windows.exe`** (or **`QuotaMemes-Windows-Portable.zip`**) from **GitHub Releases**.
+2. Run the installer (no Administrator prompt required) — it creates **Desktop** & **Start Menu** shortcuts and optionally starts quietly in your **System Tray** when Windows boots.
+3. **Double-click `Quota Memes`** on your Desktop (or click the **System Tray** icon) to open Settings Studio anytime!
+
+*(Or build from source on Windows with [Rust](https://rustup.rs/)):*
 
 ```powershell
 git clone https://github.com/KBug16507/quota-memes.git
 cd quota-memes
-
-# Installs optional Pillow & pywebview (Edge WebView2), registers plugin if `agy` is installed,
-# and creates `quota-meme.cmd` in %USERPROFILE%\.local\bin
 .\scripts\install-windows.ps1
-
-# Start the overlay & open Settings Studio
-quota-meme overlay start
-quota-meme studio
 ```
-
-> If `quota-meme` is not recognized in a new terminal, add `%USERPROFILE%\.local\bin` to your User `PATH` (or run `node .\plugin\bin\quota-meme.mjs overlay start`).
 
 ### Linux (Hyprland / Wayland)
 
-1. **Install native GTK3 / Layer-Shell / WebKit2 packages:**
-   - **Arch Linux:** `sudo pacman -S gtk3 gtk-layer-shell webkit2gtk-4.1 python-gobject python-cairo pipewire`
-   - **Ubuntu / Debian:** `sudo apt install python3-gi python3-cairo gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-webkit2-4.1 pipewire`
-   - **Fedora:** `sudo dnf install python3-gobject python3-cairo gtk3 gtk-layer-shell webkit2gtk4.1 pipewire-utils`
+1. **Install native GTK3 / Layer-Shell / WebKit2GTK / ALSA libraries:**
+   - **Arch Linux:** `sudo pacman -S rust gtk3 gtk-layer-shell webkit2gtk-4.1 alsa-lib`
+   - **Ubuntu / Debian:** `sudo apt install cargo libgtk-3-dev libgtk-layer-shell-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libasound2-dev`
+   - **Fedora:** `sudo dnf install cargo gtk3-devel gtk-layer-shell-devel webkit2gtk4.1-devel libsoup3-devel alsa-lib-devel`
 
-2. **Clone, link CLI, and launch:**
+2. **Build, install plugin, and launch:**
 
 ```bash
 git clone https://github.com/KBug16507/quota-memes.git
 cd quota-memes
+cargo build --release --workspace
+SKIP_CARGO=0 node scripts/build-plugin.mjs
 
 # With Antigravity CLI (agy):
 agy plugin install ./plugin
-ln -sf ~/.gemini/config/plugins/quota-memes/bin/quota-meme.mjs ~/.local/bin/quota-meme
+ln -sf ~/.gemini/config/plugins/quota-memes/bin/quota-meme ~/.local/bin/quota-meme
 
-# Or standalone (Claude Code / Codex / Gemini CLI / VS Code / Cursor):
-# ln -sf "$PWD/plugin/bin/quota-meme.mjs" ~/.local/bin/quota-meme
-
-# Start the overlay & open Settings Studio
+# Start the overlay & open Settings Studio (or run ./plugin/bin/QuotaMemes)
 quota-meme overlay start
 quota-meme studio
+quota-meme daily month
 ```
 
 ### Quick Controls
 
 - **Left-drag** an overlay icon to move it inside its AI window; **right-click** for Quick Settings (volume, sound bundles, items, spam rain, hide icon).
 - Run `quota-meme overlay test 5` to preview item rain, or `quota-meme overlay stop` to stop the overlay.
+
+---
+
+## Outbound Network Requests
+
+Quota Memes is **local-first** (**not 100% offline by default**): your prompts, transcripts, and source code never leave your machine (**zero telemetry, zero analytics, zero web server**), while public model pricing is fetched from external registries so token rates stay up to date. Every possible outbound request is listed below:
+
+| Endpoint / Action | Purpose | When It Runs | How to Disable |
+| :--- | :--- | :--- | :--- |
+| `models.dev/api.json` · `openrouter.ai/api/v1/models` · `BerriAI/litellm` (GitHub) | Fetch latest `$/1M` model token prices | **Auto-syncs every 6h** (configurable `15m`–`24h`) + on newly seen models, or manually via `Sync` / `quota-meme sync` | Turn off auto-sync (`quota-meme auto-sync off`) for manual-only, or enable **Offline Mode** (`quota-meme offline on`) to block 100% |
+| Custom image URL (`http(s)://...`) | Load a custom item image | **Manual only** (only when pasting a URL in Import Image) | Pick a local file (0 network requests) |
+| Provider pricing docs (`anthropic.com`, `openai.com`, `ai.google.dev`, `deepseek.com`, `docs.x.ai`) | Open official pricing reference | **Manual click only** (opens in browser) | Never opened automatically |
+| Local `agy usage --json` *(Antigravity CLI only)* | Read remaining Antigravity quota | On `quota-meme status`, Studio Refresh, or at most once/60s after an `agy` turn | Use `--no-quota` or non-`agy` CLIs (never runs without `agy`) |
+
+See [`PRIVACY.md`](./PRIVACY.md) for full network & OS permission details.
 
 ---
 

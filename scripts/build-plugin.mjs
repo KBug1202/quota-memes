@@ -1,13 +1,15 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { build } from 'esbuild';
 
 const ROOT_DIR = process.cwd();
 const PLUGIN_DIR = path.join(ROOT_DIR, 'plugin');
 const BIN_DIR = path.join(PLUGIN_DIR, 'bin');
 const UI_DIR = path.join(PLUGIN_DIR, 'ui');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
-const NATIVE_DIR = path.join(PLUGIN_DIR, 'native');
+const TARGET_RELEASE_DIR = path.join(ROOT_DIR, 'target', 'release');
+
+const RUST_BINARIES = ['QuotaMemes', 'quota-meme', 'quota-meme-overlay', 'quota-meme-studio'];
 
 function copyDirSync(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
@@ -27,29 +29,38 @@ async function main() {
     throw new Error('dist/ not found. Run "npm run build" before "npm run build:plugin".');
   }
 
+  if (process.env.SKIP_CARGO !== '1') {
+    execFileSync('cargo', ['build', '--release', '--workspace'], {
+      stdio: 'inherit',
+      cwd: ROOT_DIR,
+    });
+  }
+
   fs.mkdirSync(BIN_DIR, { recursive: true });
 
-  await build({
-    entryPoints: [path.join(ROOT_DIR, 'src', 'cli', 'hookEntry.ts')],
-    outfile: path.join(BIN_DIR, 'hook.mjs'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node20',
-    banner: { js: '#!/usr/bin/env node' },
-  });
+  const exeExt = process.platform === 'win32' ? '.exe' : '';
+  const copiedBins = [];
+  for (const binName of RUST_BINARIES) {
+    const fileName = `${binName}${exeExt}`;
+    const srcBin = path.join(TARGET_RELEASE_DIR, fileName);
+    const destBin = path.join(BIN_DIR, fileName);
 
-  await build({
-    entryPoints: [path.join(ROOT_DIR, 'src', 'cli', 'cliEntry.ts')],
-    outfile: path.join(BIN_DIR, 'quota-meme.mjs'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node20',
-    banner: { js: '#!/usr/bin/env node' },
-  });
+    if (!fs.existsSync(srcBin)) {
+      if (process.env.SKIP_CARGO === '1') {
+        console.warn(`[build-plugin] Skipping missing binary (SKIP_CARGO=1): ${srcBin}`);
+        continue;
+      }
+      throw new Error(`Compiled Rust binary not found: ${srcBin}`);
+    }
 
-  // Refresh plugin/ui from dist/ (includes dist/items/*.png; removes legacy svgs/)
+    fs.copyFileSync(srcBin, destBin);
+    if (process.platform !== 'win32') {
+      fs.chmodSync(destBin, 0o755);
+    }
+    copiedBins.push(fileName);
+  }
+
+  // Refresh plugin/ui from dist/ (preserves 16 cutout PNGs in dist/items/)
   fs.rmSync(UI_DIR, { recursive: true, force: true });
   copyDirSync(DIST_DIR, UI_DIR);
 
@@ -58,20 +69,8 @@ async function main() {
     ? fs.readdirSync(itemsDir).filter((f) => f.endsWith('.png')).length
     : 0;
 
-  // Ensure executables have +x permission
-  for (const file of ['hook.mjs', 'quota-meme.mjs']) {
-    fs.chmodSync(path.join(BIN_DIR, file), 0o755);
-  }
-  if (fs.existsSync(NATIVE_DIR)) {
-    for (const entry of fs.readdirSync(NATIVE_DIR)) {
-      if (entry.endsWith('.py')) {
-        fs.chmodSync(path.join(NATIVE_DIR, entry), 0o755);
-      }
-    }
-  }
-
   console.log(
-    `[build-plugin] Built plugin/bin/hook.mjs, plugin/bin/quota-meme.mjs, copied dist/ -> plugin/ui/ (${pngCount} cutout PNG items).`,
+    `[build-plugin] Copied Rust binaries (${copiedBins.join(', ') || 'none'}) -> plugin/bin/, copied dist/ -> plugin/ui/ (${pngCount} cutout PNG items).`,
   );
 }
 

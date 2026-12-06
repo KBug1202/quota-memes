@@ -1,7 +1,9 @@
 * text=auto
 
-# Unix shell, Python & ESM scripts -> LF
+# Unix shell, Rust, TOML, Python & ESM scripts -> LF
 *.sh text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
 *.mjs text eol=lf
 *.py text eol=lf
 
@@ -9,6 +11,8 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+*.iss text eol=crlf
+*.vbs text eol=crlf
 
 # Binary assets
 *.png binary
@@ -16,3 +20,4 @@
 *.jpeg binary
 *.webp binary
 *.wav binary
+*.ico binary

@@ -38,14 +38,31 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('copy-ai-prompt-btn')).toBeInTheDocument();
     expect(screen.getByTestId('ai-prompt-textarea')).toBeInTheDocument();
 
-    // Open Sessions & Pricing tab -> verify Offline toggle, Pricing Source select & 4 manual price inputs
+    // Open Sessions & Pricing tab -> verify Offline toggle, Per-CLI scope toggle, Pricing Source select & 4 manual price inputs
     await user.click(screen.getByRole('tab', { name: /Sessions & Pricing/i }));
     expect(screen.getByTestId('toggle-offline-pricing')).toBeInTheDocument();
+    expect(screen.getByTestId('sessions-scope-per-cli')).toBeInTheDocument();
+    expect(screen.getByTestId('sessions-scope-per-session')).toBeInTheDocument();
     expect(screen.getByTestId('pricing-source-select')).toBeInTheDocument();
     expect(screen.getByTestId('manual-price-in')).toBeInTheDocument();
     expect(screen.getByTestId('manual-price-cache-write')).toBeInTheDocument();
     expect(screen.getByTestId('manual-price-cache-read')).toBeInTheDocument();
     expect(screen.getByTestId('manual-price-out')).toBeInTheDocument();
+
+    // Open Daily tab -> verify GitHub-style Year heatmap, metric toggle, Period switcher & Per-CLI quota toggle
+    await user.click(screen.getByRole('tab', { name: /Daily/i }));
+    expect(screen.getByTestId('daily-heatmap-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-year-heatmap')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-metric-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-metric-cost')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-hero-card')).toBeInTheDocument();
+    expect(screen.getByTestId('quota-scope-per-cli')).toBeInTheDocument();
+    expect(screen.getByTestId('quota-scope-per-session')).toBeInTheDocument();
+
+    // Switch heatmap metric to Cost / Item and switch period to Month
+    await user.click(screen.getByTestId('daily-metric-cost'));
+    await user.click(screen.getByTestId('daily-period-month'));
+    expect(screen.getByTestId('daily-month-grid')).toBeInTheDocument();
 
     // Open Audio tab -> verify 4 built-in Sound Bundles, 4 isolated channels, custom bundle creation & silent fallback
     await user.click(screen.getByRole('tab', { name: /Audio/i }));
@@ -68,12 +85,14 @@ describe('StudioApp (Native Settings UI)', () => {
     await user.click(screen.getByTestId('sound-bundle-water'));
     expect(screen.queryByTestId('custom-bundle-fallback-select')).not.toBeInTheDocument();
 
-    // Open Policy tab -> verify full policy panel, offline toggle & network transparency rows
+    // Open Policy tab -> verify concise policy panel, offline toggle & network transparency rows
     await user.click(screen.getByRole('tab', { name: /Policy/i }));
     expect(screen.getByTestId('policy-tab-panel')).toBeInTheDocument();
     expect(screen.getByTestId('policy-toggle-offline')).toBeInTheDocument();
     expect(screen.getByTestId('policy-network-row-0')).toBeInTheDocument();
     expect(screen.getByTestId('policy-network-row-3')).toBeInTheDocument();
+    expect(screen.queryByText(/One-Click Offline Kill Switch/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/100% Local-First/i)).not.toBeInTheDocument();
 
     // Verify bidirectional external update pushes into StudioApp cleanly (including hiddenIcons)
     await new Promise((r) => setTimeout(r, 380));

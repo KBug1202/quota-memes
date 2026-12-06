@@ -96,6 +96,41 @@ export interface UsageQuotaSnapshot {
   buckets: QuotaBucketSnapshot[];
 }
 
+export type QuotaScope = 'per-cli' | 'per-session';
+
+export interface DailyBreakdownEntry {
+  label?: string;
+  costUSD: number;
+  totalTokens: number;
+  inputTokens: number;
+  cacheWriteTokens?: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  thinkingTokens?: number;
+  turns: number;
+}
+
+export interface DailyUsageRecord {
+  date: string; // YYYY-MM-DD (local calendar date)
+  totalCostUSD: number;
+  totalTokens: number;
+  inputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  turns: number;
+  byCli: Record<string, DailyBreakdownEntry>;
+  byModel: Record<string, DailyBreakdownEntry>;
+  updatedAt?: string;
+}
+
+export interface DailyHistoryFile {
+  version: number;
+  days: Record<string, DailyUsageRecord>;
+  updatedAt?: string;
+}
+
 export interface PluginConfig {
   selectedItemId: string;
   currency: CurrencyCode;
@@ -108,6 +143,8 @@ export interface PluginConfig {
   reducedFx: boolean;
   pricingLocked: boolean;
   offlineManualPricing: boolean;
+  autoPricingSync?: boolean;
+  pricingSyncIntervalMinutes?: number;
   pricingSourceId: PricingRegistryId;
   pricingModels: ModelPricing[];
   lastPricingSyncAt: string;
@@ -122,6 +159,11 @@ export interface PluginConfig {
   defaultIconAnchor: RelativeAnchor;
   windowIconOffsets: Record<string, RelativeAnchor>;
   hiddenIcons: Record<string, string>;
+  quotaScope?: QuotaScope;
+  dailyResetOverlayAtMidnight?: boolean;
+  dailySummaryEnabled?: boolean;
+  dailySummaryHour?: number;
+  dailySummaryMinute?: number;
   components: ComponentVisibilityConfig;
 }
 
@@ -189,6 +231,8 @@ export interface PluginState {
   pendingTurn: PendingTurnAccumulator | null;
   recentTurns: RecordedCliTurn[];
   sessions: Record<string, SessionBucket>;
+  cliPools?: Record<string, SessionBucket>;
+  activeDate?: string;
   windowToSession: Record<string, string>;
   lastQuotaSnapshot: UsageQuotaSnapshot | null;
   updatedAt: string;

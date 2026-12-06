@@ -2,6 +2,7 @@ import { DEFAULT_ITEMS } from '../data/defaultItems';
 import { cloneSnapshotModels, SNAPSHOT_UPDATED_AT } from '../data/pricingSnapshot';
 import { normalizeAudioBundles } from '../engine/soundBundles';
 import type {
+  DailyHistoryFile,
   PluginConfig,
   PluginState,
   UsageQuotaSnapshot,
@@ -17,6 +18,7 @@ export interface StudioBootstrapData {
   state: PluginState;
   customItems: CatalogItem[];
   overlayRunning: boolean;
+  dailyHistory?: DailyHistoryFile;
 }
 
 export interface StudioBridgeResponse<T = unknown> {
@@ -34,6 +36,9 @@ declare global {
   interface Window {
     __quotaStudioResolve?: (id: string, response: StudioBridgeResponse) => void;
     __quotaStudioExternalUpdate?: (patch: Partial<StudioBootstrapData>) => void;
+    ipc?: {
+      postMessage: (message: string) => void;
+    };
     webkit?: {
       messageHandlers?: {
         quotaBridge?: {
@@ -80,9 +85,10 @@ export function subscribeStudioExternalUpdate(
 }
 
 export function isNativeStudioBridgeAvailable(): boolean {
-  return Boolean(
+  return (
     typeof window !== 'undefined' &&
-      window.webkit?.messageHandlers?.quotaBridge?.postMessage,
+    (typeof window.ipc?.postMessage === 'function' ||
+      typeof window.webkit?.messageHandlers?.quotaBridge?.postMessage === 'function')
   );
 }
 
@@ -100,18 +106,26 @@ export function invokeStudioBridge<T = unknown>(
       resolve: (v) => resolve(v as T),
       reject,
     });
-    window.setTimeout(() => {
-      if (pendingMap.has(id)) {
-        pendingMap.delete(id);
-        reject(new Error(`Bridge timeout: ${action}`));
-      }
-    }, 10_000);
 
-    window.webkit!.messageHandlers!.quotaBridge!.postMessage({
-      id,
-      action,
-      payload,
-    });
+    if (action !== 'pickCustomSound') {
+      const timeoutMs = action === 'refreshQuota' ? 20_000 : 10_000;
+      window.setTimeout(() => {
+        if (pendingMap.has(id)) {
+          pendingMap.delete(id);
+          reject(new Error(`Bridge timeout: ${action}`));
+        }
+      }, timeoutMs);
+    }
+
+    if (typeof window.ipc?.postMessage === 'function') {
+      window.ipc.postMessage(JSON.stringify({ id, action, payload }));
+    } else {
+      window.webkit!.messageHandlers!.quotaBridge!.postMessage({
+        id,
+        action,
+        payload,
+      });
+    }
   });
 }
 
@@ -135,6 +149,8 @@ function createFallbackBootstrap(): StudioBootstrapData {
     reducedFx: false,
     pricingLocked: false,
     offlineManualPricing: false,
+    autoPricingSync: true,
+    pricingSyncIntervalMinutes: 360,
     pricingSourceId: 'auto',
     pricingModels: cloneSnapshotModels(),
     lastPricingSyncAt: SNAPSHOT_UPDATED_AT,
@@ -149,6 +165,11 @@ function createFallbackBootstrap(): StudioBootstrapData {
     defaultIconAnchor: { relX: 0.93, relY: 0.88 },
     windowIconOffsets: {},
     hiddenIcons: {},
+    quotaScope: 'per-cli',
+    dailyResetOverlayAtMidnight: true,
+    dailySummaryEnabled: true,
+    dailySummaryHour: 22,
+    dailySummaryMinute: 0,
     components: {
       showCountBadge: true,
       showHoverRing: true,
@@ -176,6 +197,8 @@ function createFallbackBootstrap(): StudioBootstrapData {
     pendingTurn: null,
     recentTurns: [],
     sessions: {},
+    cliPools: {},
+    activeDate: new Date().toISOString().slice(0, 10),
     windowToSession: {},
     lastQuotaSnapshot: null,
     updatedAt: new Date().toISOString(),
@@ -185,6 +208,10 @@ function createFallbackBootstrap(): StudioBootstrapData {
     state,
     customItems: [],
     overlayRunning: false,
+    dailyHistory: {
+      version: 1,
+      days: {},
+    },
   };
 }
 
@@ -200,6 +227,10 @@ async function fallbackBridgeCall<T>(
   }
   if (action === 'refreshQuota') {
     return { quota: null as UsageQuotaSnapshot | null } as T;
+  }
+  if (action === 'getDailyHistory') {
+    const empty: DailyHistoryFile = { version: 1, days: {} };
+    return empty as T;
   }
   if (action === 'syncOpenRouter') {
     const res: PricingSyncResult = {

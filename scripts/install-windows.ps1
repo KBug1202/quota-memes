@@ -3,34 +3,60 @@
 .SYNOPSIS
   Windows 10/11 installer for Quota Memes (Xưởng Quy Đổi Token).
 .DESCRIPTION
-  Verifies Node.js (>=20) and Python 3, installs optional Pillow & pywebview for
-  crisp Win32 alpha icons and Edge WebView2 Settings window, installs the
-  Antigravity CLI plugin, and creates a `quota-meme.cmd` shim in %USERPROFILE%\.local\bin.
+  Verifies the Rust toolchain (cargo), builds the workspace release binaries
+  (QuotaMemes.exe, quota-meme.exe, quota-meme-overlay.exe, quota-meme-studio.exe),
+  copies them into plugin\bin\, builds the Studio UI if plugin\ui\studio.html is
+  missing, registers the Antigravity CLI plugin when `agy` is installed, creates
+  a `quota-meme.cmd` shim in %USERPROFILE%\.local\bin, and creates clickable
+  Desktop and Start Menu shortcuts (`Quota Memes.lnk`).
 #>
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $PluginDir = Join-Path $RepoRoot "plugin"
+$PluginBinDir = Join-Path $PluginDir "bin"
+$PluginUiDir = Join-Path $PluginDir "ui"
+$IconPath = Join-Path $RepoRoot "assets\icon.ico"
 
-Write-Host "[quota-memes] Checking Node.js and Python 3..." -ForegroundColor Cyan
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  throw "Node.js (>= 20) is required. Install from https://nodejs.org/"
-}
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-  throw "Python 3 is required. Install from https://www.python.org/"
-}
-
-Write-Host "[quota-memes] Installing optional Windows UI packages (pillow, pywebview)..." -ForegroundColor Cyan
-python -m pip install --user --quiet pillow pywebview 2>$null
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "[quota-memes] Optional pip install skipped; built-in tkinter fallback remains available." -ForegroundColor Yellow
+Write-Host "[quota-memes] Checking Rust toolchain (cargo)..." -ForegroundColor Cyan
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+  throw "Rust toolchain (cargo) is required. Install from https://rustup.rs/"
 }
 
-if (-not (Test-Path (Join-Path $PluginDir "bin\quota-meme.mjs"))) {
-  Write-Host "[quota-memes] Building plugin bundle..." -ForegroundColor Cyan
-  Push-Location $RepoRoot
-  npm run build
-  npm run build:plugin
+Write-Host "[quota-memes] Building Rust workspace release binaries..." -ForegroundColor Cyan
+Push-Location $RepoRoot
+try {
+  cargo build --release --workspace
+  if ($LASTEXITCODE -ne 0) {
+    throw "cargo build --release --workspace failed with exit code $LASTEXITCODE"
+  }
+
+  New-Item -ItemType Directory -Force -Path $PluginBinDir | Out-Null
+  $ReleaseDir = Join-Path $RepoRoot "target\release"
+  foreach ($Bin in @("QuotaMemes.exe", "quota-meme.exe", "quota-meme-overlay.exe", "quota-meme-studio.exe")) {
+    $SrcBin = Join-Path $ReleaseDir $Bin
+    if (-not (Test-Path $SrcBin)) {
+      throw "Expected compiled binary not found: $SrcBin"
+    }
+    Copy-Item -Path $SrcBin -Destination (Join-Path $PluginBinDir $Bin) -Force
+  }
+
+  $StudioHtml = Join-Path $PluginUiDir "studio.html"
+  if (-not (Test-Path $StudioHtml)) {
+    Write-Host "[quota-memes] plugin\ui\studio.html missing; building frontend UI..." -ForegroundColor Cyan
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+      throw "Node.js / npm is required to build plugin\ui\studio.html. Install from https://nodejs.org/"
+    }
+    npm run build
+    if ($LASTEXITCODE -ne 0) {
+      throw "npm run build failed with exit code $LASTEXITCODE"
+    }
+    if (Test-Path $PluginUiDir) {
+      Remove-Item -Path $PluginUiDir -Recurse -Force
+    }
+    Copy-Item -Path (Join-Path $RepoRoot "dist") -Destination $PluginUiDir -Recurse -Force
+  }
+} finally {
   Pop-Location
 }
 
@@ -41,16 +67,39 @@ if (Get-Command agy -ErrorAction SilentlyContinue) {
   Write-Host "[quota-memes] Installing Antigravity CLI plugin..." -ForegroundColor Cyan
   agy plugin uninstall quota-memes 2>$null | Out-Null
   agy plugin install $PluginDir
-  $InstalledCli = Join-Path $env:USERPROFILE ".gemini\config\plugins\quota-memes\bin\quota-meme.mjs"
+  $InstalledBin = Join-Path $env:USERPROFILE ".gemini\config\plugins\quota-memes\bin"
 } else {
-  $InstalledCli = Join-Path $PluginDir "bin\quota-meme.mjs"
+  $InstalledBin = $PluginBinDir
 }
 
 $CmdShim = Join-Path $LocalBin "quota-meme.cmd"
 @"
 @echo off
-node "$InstalledCli" %*
+"$InstalledBin\quota-meme.exe" %*
 "@ | Set-Content -Path $CmdShim -Encoding ASCII
+
+# Create clickable Desktop & Start Menu shortcuts pointing to QuotaMemes.exe
+try {
+  $WshShell = New-Object -ComObject WScript.Shell
+  $LauncherExe = Join-Path $InstalledBin "QuotaMemes.exe"
+  $ShortcutTargets = @(
+    (Join-Path ([Environment]::GetFolderPath("Desktop")) "Quota Memes.lnk"),
+    (Join-Path ([Environment]::GetFolderPath("Programs")) "Quota Memes.lnk")
+  )
+  foreach ($LnkPath in $ShortcutTargets) {
+    $Shortcut = $WshShell.CreateShortcut($LnkPath)
+    $Shortcut.TargetPath = $LauncherExe
+    $Shortcut.WorkingDirectory = $InstalledBin
+    $Shortcut.Description = "Quota Memes - AI Token Overlay & Studio"
+    if (Test-Path $IconPath) {
+      $Shortcut.IconLocation = $IconPath
+    }
+    $Shortcut.Save()
+  }
+  Write-Host "[quota-memes] Created Desktop and Start Menu shortcuts (Quota Memes)." -ForegroundColor Green
+} catch {
+  Write-Host "[quota-memes] Warning: could not create shortcuts: $_" -ForegroundColor Yellow
+}
 
 if ($env:PATH -notlike "*$LocalBin*") {
   Write-Host "[quota-memes] Tip: add $LocalBin to your User PATH to run 'quota-meme' anywhere." -ForegroundColor Yellow
@@ -58,4 +107,4 @@ if ($env:PATH -notlike "*$LocalBin*") {
 
 Write-Host "[quota-memes] Verifying installation..." -ForegroundColor Cyan
 & $CmdShim status --no-quota
-Write-Host "[quota-memes] Done! Run 'quota-meme overlay start' and 'quota-meme studio'." -ForegroundColor Green
+Write-Host "[quota-memes] Done! Double-click 'Quota Memes' on your Desktop or run 'quota-meme studio'." -ForegroundColor Green

@@ -33,6 +33,16 @@
   --vermilion-fill: #C93B2B;   --vermilion-paper: #FDECE8;  --vermilion-ink: #8F2318;
   --sky-fill: #256FA8;         --sky-paper: #E5F2FB;        --sky-ink: #194E78;
 
+  --heat-0: #EDE1C9;
+  --heat-1: #C8E6D6;
+  --heat-2: #7CC8A4;
+  --heat-3: #2FA075;
+  --heat-4: #145940;
+  --heat-cost-1: #F9E5A8;
+  --heat-cost-2: #F0C65A;
+  --heat-cost-3: #D9921A;
+  --heat-cost-4: #8F5E08;
+
   --paper-shadow-xs: 2px 2px 0px #241C14;
   --paper-shadow-sm: 3px 3px 0px #241C14;
   --paper-shadow-md: 4px 4px 0px #241C14;
@@ -62,6 +72,16 @@
   --jade-fill: #1B7A59;        --jade-paper: #132E24;       --jade-ink: #4ED1A0;
   --vermilion-fill: #C93B2B;   --vermilion-paper: #351715;  --vermilion-ink: #F87171;
   --sky-fill: #256FA8;         --sky-paper: #13263A;        --sky-ink: #7DD3FC;
+
+  --heat-0: #2A231B;
+  --heat-1: #163B2C;
+  --heat-2: #1D6348;
+  --heat-3: #2A966D;
+  --heat-4: #4ED1A0;
+  --heat-cost-1: #3E2F15;
+  --heat-cost-2: #6E4F18;
+  --heat-cost-3: #B57F1C;
+  --heat-cost-4: #F7DA7E;
 
   --paper-shadow-xs: 2px 2px 0px #070605;
   --paper-shadow-sm: 3px 3px 0px #070605;

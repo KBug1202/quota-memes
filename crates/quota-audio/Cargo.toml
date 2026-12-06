@@ -1,0 +1,12 @@
+[package]
+name = "quota-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quota-core.workspace = true
+rodio.workspace = true
+symphonia.workspace = true
+hound.workspace = true
+rand.workspace = true
