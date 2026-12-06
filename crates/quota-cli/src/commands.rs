@@ -11,6 +11,7 @@ use quota_core::models::{
 };
 use quota_core::price_registry::{sync_model_prices, SyncOptions};
 use quota_core::pricing_math::{format_compact_tokens, format_money, render_progress_bar};
+use quota_core::recalculate::{recalculate_all_costs, RecalculateOptions, RecalculateSummary};
 use quota_core::storage::{
     get_active_catalog_item, get_all_catalog_items, get_data_dir, load_custom_items,
     load_plugin_config, load_plugin_state, reset_session_state, reset_single_session_state,
@@ -85,6 +86,7 @@ pub fn print_help(lang: LanguageCode) {
             "  quota-meme theme <light | dark>                Switch Light / Dark theme",
             "  quota-meme currency <usd | vnd>                Switch display currency",
             "  quota-meme sync [--apply] [--source <auto|models-dev|openrouter|litellm>]",
+            "  quota-meme recalculate [--sync] [--no-transcripts] [--json]  Re-convert costs with latest per-token rates",
             "  quota-meme lock | unlock                       Lock / unlock pricing",
             "  quota-meme reset [sessionKey | all] [--json]   Reset one or all sessions",
             "  quota-meme studio                              Open native Settings window (Linux / Windows)",
@@ -120,6 +122,7 @@ pub fn print_help(lang: LanguageCode) {
             "  quota-meme theme <light | dark>                Đổi giao diện Sáng / Tối",
             "  quota-meme currency <usd | vnd>                Đổi đơn vị tiền tệ hiển thị",
             "  quota-meme sync [--apply] [--source <auto|models-dev|openrouter|litellm>]",
+            "  quota-meme recalculate [--sync] [--no-transcripts] [--json]  Quy đổi lại chi phí theo giá Input/Cache/Output",
             "  quota-meme lock | unlock                       Khóa / mở khóa bảng giá",
             "  quota-meme reset [sessionKey | all] [--json]   Đặt lại 1 phiên hoặc toàn bộ phiên",
             "  quota-meme studio                              Mở cửa sổ Cài đặt Native (Linux / Windows)",
@@ -230,13 +233,48 @@ pub fn handle_status(args: &[String]) -> i32 {
         "  Tổng hợp: {} {}% · +{} món · {} phiên độc lập",
         bar, pct, count, session_count_active
     );
-    println!(
-        "  Chi phí:  {} · In {} · Cache {} · Out {}",
-        format_money(state.total_spent_usd, config.currency, config.vnd_rate),
-        format_compact_tokens(state.total_input_tokens as f64),
-        format_compact_tokens(state.total_cache_read_tokens as f64),
-        format_compact_tokens((state.total_output_tokens + state.total_thinking_tokens) as f64),
-    );
+    let has_split_costs = state.total_input_cost_usd > 0.0
+        || state.total_cache_write_cost_usd > 0.0
+        || state.total_cache_read_cost_usd > 0.0
+        || state.total_output_cost_usd > 0.0;
+    let cw_part = if state.total_cache_write_tokens > 0 {
+        if has_split_costs {
+            format!(
+                " · CacheW {} ({})",
+                format_compact_tokens(state.total_cache_write_tokens as f64),
+                format_money(state.total_cache_write_cost_usd, config.currency, config.vnd_rate)
+            )
+        } else {
+            format!(
+                " · CacheW {}",
+                format_compact_tokens(state.total_cache_write_tokens as f64)
+            )
+        }
+    } else {
+        String::new()
+    };
+    if has_split_costs {
+        println!(
+            "  Chi phí:  {} · In {} ({}){} · CacheR {} ({}) · Out {} ({})",
+            format_money(state.total_spent_usd, config.currency, config.vnd_rate),
+            format_compact_tokens(state.total_input_tokens as f64),
+            format_money(state.total_input_cost_usd, config.currency, config.vnd_rate),
+            cw_part,
+            format_compact_tokens(state.total_cache_read_tokens as f64),
+            format_money(state.total_cache_read_cost_usd, config.currency, config.vnd_rate),
+            format_compact_tokens((state.total_output_tokens + state.total_thinking_tokens) as f64),
+            format_money(state.total_output_cost_usd, config.currency, config.vnd_rate),
+        );
+    } else {
+        println!(
+            "  Chi phí:  {} · In {}{} · Cache {} · Out {}",
+            format_money(state.total_spent_usd, config.currency, config.vnd_rate),
+            format_compact_tokens(state.total_input_tokens as f64),
+            cw_part,
+            format_compact_tokens(state.total_cache_read_tokens as f64),
+            format_compact_tokens((state.total_output_tokens + state.total_thinking_tokens) as f64),
+        );
+    }
     println!("  Hạn mức:  {quota_display}");
     println!(
         "  Hiển thị: Overlay {} · Rơi: {} · Số đếm: {} · Thẻ chữ CLI: {}",
@@ -932,8 +970,8 @@ pub fn handle_sync(args: &[String]) -> i32 {
         );
         for m in res.added_models.iter().take(12) {
             println!(
-                "  + {} ({:?}): In ${} | Out ${}",
-                m.name, m.provider, m.price_in, m.price_out
+                "  + {} ({:?}): In ${} | CacheW ${} | CacheR ${} | Out ${}",
+                m.name, m.provider, m.price_in, m.price_cache_write, m.price_cache_read, m.price_out
             );
         }
     }
@@ -946,23 +984,48 @@ pub fn handle_sync(args: &[String]) -> i32 {
         );
         for d in &res.diffs {
             println!(
-                "  - {}: In ${} -> ${} | Out ${} -> ${}",
+                "  - {}: In ${} -> ${} | CacheW ${} -> ${} | CacheR ${} -> ${} | Out ${} -> ${}",
                 d.model_name,
                 d.old_pricing.price_in,
                 d.new_pricing.price_in,
+                d.old_pricing.price_cache_write,
+                d.new_pricing.price_cache_write,
+                d.old_pricing.price_cache_read,
+                d.new_pricing.price_cache_read,
                 d.old_pricing.price_out,
                 d.new_pricing.price_out,
             );
         }
     }
 
+    let no_recalc = args.iter().any(|a| a == "--no-recalculate");
     if apply {
         config.pricing_models = res.models;
         config.last_pricing_sync_at = res.synced_at;
         config.last_pricing_source = res.source_used.unwrap_or(PriceSource::ModelsDev);
         config.pricing_source_id = requested_source;
         let _ = save_plugin_config(&config, &data_dir);
-        notify_config_changed(&data_dir);
+        if no_recalc {
+            notify_config_changed(&data_dir);
+        } else {
+            let recalc = recalculate_all_costs(
+                &data_dir,
+                &RecalculateOptions {
+                    sync_prices_first: false,
+                    scan_transcripts: true,
+                    home_dir_override: None,
+                    broadcast_ipc: true,
+                    ipc_endpoint_override: None,
+                },
+            );
+            println!(
+                "Đã quy đổi lại: {} -> {} ({} phiên, {} ngày).",
+                format_money(recalc.summary.old_total_spent_usd, config.currency, config.vnd_rate),
+                format_money(recalc.summary.new_total_spent_usd, config.currency, config.vnd_rate),
+                recalc.summary.sessions_updated,
+                recalc.summary.days_updated
+            );
+        }
         println!(
             "Đã áp dụng bảng giá mới từ {} ({} model).",
             src_label,
@@ -970,6 +1033,85 @@ pub fn handle_sync(args: &[String]) -> i32 {
         );
     } else {
         println!("Chưa ghi đè đơn giá. Chạy \"quota-meme sync --apply\" để xác nhận cập nhật.");
+    }
+    0
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecalculateJson<'a> {
+    summary: &'a RecalculateSummary,
+    state: &'a PluginState,
+}
+
+pub fn handle_recalculate(args: &[String]) -> i32 {
+    let as_json = args.iter().any(|a| a == "--json");
+    let sync_first = args.iter().any(|a| a == "--sync");
+    let scan_transcripts = !args.iter().any(|a| a == "--no-transcripts");
+    let data_dir = get_data_dir();
+
+    let res = recalculate_all_costs(
+        &data_dir,
+        &RecalculateOptions {
+            sync_prices_first: sync_first,
+            scan_transcripts,
+            home_dir_override: None,
+            broadcast_ipc: true,
+            ipc_endpoint_override: None,
+        },
+    );
+
+    if as_json {
+        let payload = RecalculateJson {
+            summary: &res.summary,
+            state: &res.state,
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&payload) {
+            println!("{json}");
+        }
+        return 0;
+    }
+
+    let cfg = &res.config;
+    let s = &res.summary;
+    if cfg.language == LanguageCode::En {
+        println!("◆ RE-CONVERTED TOKEN COSTS (Input / Cache Write / Cache Read / Output)");
+        println!(
+            "  Active: {} -> {} (+{} -> +{} {})",
+            format_money(s.old_total_spent_usd, cfg.currency, cfg.vnd_rate),
+            format_money(s.new_total_spent_usd, cfg.currency, cfg.vnd_rate),
+            s.item_count_before,
+            s.item_count_after,
+            s.item_name
+        );
+        println!(
+            "  Daily:  {} -> {} ({} days · {} sessions · {} pools · {} models linked)",
+            format_money(s.old_daily_total_usd, cfg.currency, cfg.vnd_rate),
+            format_money(s.new_daily_total_usd, cfg.currency, cfg.vnd_rate),
+            s.days_updated,
+            s.sessions_updated,
+            s.cli_pools_updated,
+            s.synced_models_count
+        );
+    } else {
+        println!("◆ ĐÃ QUY ĐỔI LẠI CHI PHÍ TOKEN (Input / Cache Write / Cache Read / Output)");
+        println!(
+            "  Phiên hiện tại: {} -> {} (+{} -> +{} {})",
+            format_money(s.old_total_spent_usd, cfg.currency, cfg.vnd_rate),
+            format_money(s.new_total_spent_usd, cfg.currency, cfg.vnd_rate),
+            s.item_count_before,
+            s.item_count_after,
+            s.item_name
+        );
+        println!(
+            "  Lịch sử ngày:   {} -> {} ({} ngày · {} phiên · {} CLI pool · {} model đã link giá)",
+            format_money(s.old_daily_total_usd, cfg.currency, cfg.vnd_rate),
+            format_money(s.new_daily_total_usd, cfg.currency, cfg.vnd_rate),
+            s.days_updated,
+            s.sessions_updated,
+            s.cli_pools_updated,
+            s.synced_models_count
+        );
     }
     0
 }

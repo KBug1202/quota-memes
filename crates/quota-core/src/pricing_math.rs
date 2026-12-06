@@ -18,10 +18,30 @@ pub fn calculate_cost_receipt(usage: &TokenUsageInput, pricing: &ModelPricing) -
         non_negative_finite(usage.output_tokens) + non_negative_finite(usage.thinking_tokens);
     let agentic_turns = non_negative_finite(usage.agentic_turns);
 
-    let price_in = non_negative_finite(pricing.price_in);
-    let price_cache_write = non_negative_finite(pricing.price_cache_write);
-    let price_cache_read = non_negative_finite(pricing.price_cache_read);
-    let price_out = non_negative_finite(pricing.price_out);
+    let prompt_context_tokens = uncached_tokens + cache_write_tokens + cache_read_tokens;
+    let (raw_in, raw_cw, raw_cr, raw_out) = match &pricing.context_tier {
+        Some(tier)
+            if tier.threshold_tokens > 0 && prompt_context_tokens > tier.threshold_tokens as f64 =>
+        {
+            (
+                tier.price_in,
+                tier.price_cache_write,
+                tier.price_cache_read,
+                tier.price_out,
+            )
+        }
+        _ => (
+            pricing.price_in,
+            pricing.price_cache_write,
+            pricing.price_cache_read,
+            pricing.price_out,
+        ),
+    };
+
+    let price_in = non_negative_finite(raw_in);
+    let price_cache_write = non_negative_finite(raw_cw);
+    let price_cache_read = non_negative_finite(raw_cr);
+    let price_out = non_negative_finite(raw_out);
 
     let uncached_input_usd = (uncached_tokens * price_in) / TOKENS_PER_MILLION;
     let cache_write_usd = (cache_write_tokens * price_cache_write) / TOKENS_PER_MILLION;

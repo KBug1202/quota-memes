@@ -6,6 +6,7 @@ import {
   SNAPSHOT_MODELS,
 } from '../data/pricingSnapshot';
 import type {
+  ContextPricingTier,
   ModelPricing,
   PriceDiff,
   PriceSource,
@@ -42,6 +43,101 @@ function parseDirectPerMillion(raw: unknown): number | null {
     return null;
   }
   return Number(numeric.toFixed(6));
+}
+
+function defaultCacheReadPrice(provider: ProviderName, priceIn: number): number {
+  const ratio = provider === 'OpenAI' || provider === 'xAI' ? 0.25 : 0.1;
+  return Number((priceIn * ratio).toFixed(4));
+}
+
+function defaultCacheWritePrice(provider: ProviderName, priceIn: number): number {
+  return provider === 'Anthropic' ? Number((priceIn * 1.25).toFixed(4)) : priceIn;
+}
+
+function parseModelsDevContextTier(
+  cost: RawModelsDevEntry['cost'] | undefined,
+  provider: ProviderName,
+  baseIn: number,
+  baseCw: number,
+  baseCr: number,
+): ContextPricingTier | undefined {
+  if (!cost || typeof cost !== 'object') return undefined;
+  const tiers = (cost as { tiers?: unknown }).tiers;
+  if (Array.isArray(tiers)) {
+    for (const item of tiers) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const tierMeta = rec.tier as Record<string, unknown> | undefined;
+      if (tierMeta?.type !== 'context') continue;
+      const size = Number(tierMeta.size);
+      const tIn = parseDirectPerMillion(rec.input);
+      const tOut = parseDirectPerMillion(rec.output);
+      if (Number.isFinite(size) && size > 0 && tIn !== null && tOut !== null) {
+        const scale = baseIn > 0 ? tIn / baseIn : 1;
+        const tCr =
+          parseDirectPerMillion(rec.cache_read) ??
+          (baseCr > 0 ? Number((baseCr * scale).toFixed(4)) : defaultCacheReadPrice(provider, tIn));
+        const tCw =
+          parseDirectPerMillion(rec.cache_write) ??
+          (baseCw > 0 ? Number((baseCw * scale).toFixed(4)) : defaultCacheWritePrice(provider, tIn));
+        return {
+          thresholdTokens: Math.round(size),
+          priceIn: tIn,
+          priceCacheWrite: tCw,
+          priceCacheRead: tCr,
+          priceOut: tOut,
+        };
+      }
+    }
+  }
+  const over = (cost as { context_over_200k?: Record<string, unknown> }).context_over_200k;
+  if (over && typeof over === 'object') {
+    const tIn = parseDirectPerMillion(over.input);
+    const tOut = parseDirectPerMillion(over.output);
+    if (tIn !== null && tOut !== null) {
+      const scale = baseIn > 0 ? tIn / baseIn : 1;
+      const tCr =
+        parseDirectPerMillion(over.cache_read) ??
+        (baseCr > 0 ? Number((baseCr * scale).toFixed(4)) : defaultCacheReadPrice(provider, tIn));
+      const tCw =
+        parseDirectPerMillion(over.cache_write) ??
+        (baseCw > 0 ? Number((baseCw * scale).toFixed(4)) : defaultCacheWritePrice(provider, tIn));
+      return {
+        thresholdTokens: 200_000,
+        priceIn: tIn,
+        priceCacheWrite: tCw,
+        priceCacheRead: tCr,
+        priceOut: tOut,
+      };
+    }
+  }
+  return undefined;
+}
+
+function parseLiteLLMContextTier(
+  entry: RawLiteLLMEntry,
+  provider: ProviderName,
+  baseIn: number,
+  baseCw: number,
+  baseCr: number,
+): ContextPricingTier | undefined {
+  const tIn = parsePerMillionPrice(entry.input_cost_per_token_above_200k_tokens);
+  const tOut = parsePerMillionPrice(entry.output_cost_per_token_above_200k_tokens);
+  if (tIn === null || tOut === null) return undefined;
+  const scale = baseIn > 0 ? tIn / baseIn : 1;
+  const tCr =
+    parsePerMillionPrice(entry.cache_read_input_token_cost_above_200k_tokens) ??
+    (baseCr > 0 ? Number((baseCr * scale).toFixed(4)) : defaultCacheReadPrice(provider, tIn));
+  const tCw =
+    parsePerMillionPrice(entry.cache_creation_input_token_cost_above_200k_tokens) ??
+    (baseCw > 0 ? Number((baseCw * scale).toFixed(4)) : defaultCacheWritePrice(provider, tIn));
+  return {
+    thresholdTokens: 200_000,
+    priceIn: tIn,
+    priceCacheWrite: tCw,
+    priceCacheRead: tCr,
+    priceOut: tOut,
+  };
 }
 
 function canonicalKey(rawId: string): string {
@@ -168,8 +264,12 @@ export function discoverOpenRouterModels(
     const priceOut = parsePerMillionPrice(raw.pricing?.completion);
     if (priceIn === null || priceOut === null || (priceIn === 0 && priceOut === 0)) continue;
 
-    const priceCacheRead = parsePerMillionPrice(raw.pricing?.input_cache_read) ?? Number((priceIn * 0.1).toFixed(4));
-    const priceCacheWrite = parsePerMillionPrice(raw.pricing?.input_cache_write) ?? priceIn;
+    const priceCacheRead =
+      parsePerMillionPrice(raw.pricing?.input_cache_read) ??
+      defaultCacheReadPrice(provider, priceIn);
+    const priceCacheWrite =
+      parsePerMillionPrice(raw.pricing?.input_cache_write) ??
+      defaultCacheWritePrice(provider, priceIn);
     const rawName = typeof raw.name === 'string' ? raw.name.replace(/^[^:]+:\s*/, '').trim() : slug;
     const ctx =
       typeof raw.context_length === 'number' && raw.context_length > 0
@@ -198,7 +298,7 @@ export function discoverOpenRouterModels(
   const addedModels: ModelPricing[] = [];
   for (const rows of buckets.values()) {
     rows.sort((a, b) => b.created - a.created);
-    for (const r of rows.slice(0, 6)) {
+    for (const r of rows.slice(0, 16)) {
       if (!existingKeys.has(r.model.id)) {
         existingKeys.add(r.model.id);
         addedModels.push(r.model);
@@ -266,8 +366,19 @@ export function normalizeModelsDevModels(
       const priceOut = parseDirectPerMillion(entry.cost?.output);
       if (priceIn === null || priceOut === null || (priceIn === 0 && priceOut === 0)) continue;
 
-      const priceCacheRead = parseDirectPerMillion(entry.cost?.cache_read) ?? Number((priceIn * 0.1).toFixed(4));
-      const priceCacheWrite = parseDirectPerMillion(entry.cost?.cache_write) ?? priceIn;
+      const priceCacheRead =
+        parseDirectPerMillion(entry.cost?.cache_read) ??
+        defaultCacheReadPrice(pb.provider, priceIn);
+      const priceCacheWrite =
+        parseDirectPerMillion(entry.cost?.cache_write) ??
+        defaultCacheWritePrice(pb.provider, priceIn);
+      const contextTier = parseModelsDevContextTier(
+        entry.cost,
+        pb.provider,
+        priceIn,
+        priceCacheWrite,
+        priceCacheRead,
+      );
       const ctx =
         typeof entry.limit?.context === 'number' && entry.limit.context > 0
           ? Math.round(entry.limit.context)
@@ -288,6 +399,7 @@ export function normalizeModelsDevModels(
         source: 'models-dev',
         updatedAt: nowIso,
         officialPricingUrl: getOfficialUrl(pb.provider),
+        ...(contextTier ? { contextTier } : {}),
       };
 
       const arr = discoveredByProvider.get(pb.provider) ?? [];
@@ -305,6 +417,21 @@ export function normalizeModelsDevModels(
 
     const priceCacheRead = parseDirectPerMillion(hit.entry.cost?.cache_read);
     const priceCacheWrite = parseDirectPerMillion(hit.entry.cost?.cache_write);
+    const resolvedCacheRead = priceCacheRead ?? baseModel.priceCacheRead;
+    const resolvedCacheWrite =
+      priceCacheWrite !== null
+        ? priceCacheWrite
+        : baseModel.provider !== 'Anthropic' && baseModel.priceCacheWrite > priceIn
+          ? priceIn
+          : baseModel.priceCacheWrite;
+    const contextTier =
+      parseModelsDevContextTier(
+        hit.entry.cost,
+        baseModel.provider,
+        priceIn,
+        resolvedCacheWrite,
+        resolvedCacheRead,
+      ) ?? baseModel.contextTier;
     const ctx =
       typeof hit.entry.limit?.context === 'number' && hit.entry.limit.context > 0
         ? Math.round(hit.entry.limit.context)
@@ -314,9 +441,10 @@ export function normalizeModelsDevModels(
       ...baseModel,
       priceIn,
       priceOut,
-      priceCacheRead: priceCacheRead ?? baseModel.priceCacheRead,
-      priceCacheWrite: priceCacheWrite ?? baseModel.priceCacheWrite,
+      priceCacheRead: resolvedCacheRead,
+      priceCacheWrite: resolvedCacheWrite,
       contextWindow: ctx,
+      ...(contextTier ? { contextTier } : {}),
       source: 'models-dev' as PriceSource,
       updatedAt: nowIso,
     };
@@ -328,7 +456,7 @@ export function normalizeModelsDevModels(
   if (options.discoverNew) {
     for (const rows of discoveredByProvider.values()) {
       rows.sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
-      for (const r of rows.slice(0, 8)) {
+      for (const r of rows.slice(0, 20)) {
         if (!existingKeys.has(r.model.id)) {
           existingKeys.add(r.model.id);
           addedModels.push(r.model);
@@ -348,6 +476,10 @@ interface RawLiteLLMEntry {
   output_cost_per_token?: unknown;
   cache_read_input_token_cost?: unknown;
   cache_creation_input_token_cost?: unknown;
+  input_cost_per_token_above_200k_tokens?: unknown;
+  output_cost_per_token_above_200k_tokens?: unknown;
+  cache_read_input_token_cost_above_200k_tokens?: unknown;
+  cache_creation_input_token_cost_above_200k_tokens?: unknown;
   max_input_tokens?: unknown;
   litellm_provider?: unknown;
 }
@@ -395,14 +527,25 @@ export function discoverLiteLLMModels(
     const priceOut = parsePerMillionPrice(entry.output_cost_per_token);
     if (priceIn === null || priceOut === null || (priceIn === 0 && priceOut === 0)) continue;
 
-    const priceCacheRead = parsePerMillionPrice(entry.cache_read_input_token_cost) ?? Number((priceIn * 0.1).toFixed(4));
-    const priceCacheWrite = parsePerMillionPrice(entry.cache_creation_input_token_cost) ?? priceIn;
+    const priceCacheRead =
+      parsePerMillionPrice(entry.cache_read_input_token_cost) ??
+      defaultCacheReadPrice(provider, priceIn);
+    const priceCacheWrite =
+      parsePerMillionPrice(entry.cache_creation_input_token_cost) ??
+      defaultCacheWritePrice(provider, priceIn);
+    const contextTier = parseLiteLLMContextTier(
+      entry,
+      provider,
+      priceIn,
+      priceCacheWrite,
+      priceCacheRead,
+    );
     const ctx =
       typeof entry.max_input_tokens === 'number' && entry.max_input_tokens > 0
         ? Math.round(entry.max_input_tokens)
         : 200_000;
 
-    if (discovered.length < 24) {
+    if (discovered.length < 48) {
       existingKeys.add(canon);
       discovered.push({
         id: canon,
@@ -416,6 +559,7 @@ export function discoverLiteLLMModels(
         source: 'litellm-live',
         updatedAt: nowIso,
         officialPricingUrl: getOfficialUrl(provider),
+        ...(contextTier ? { contextTier } : {}),
       });
     }
   }
@@ -428,6 +572,16 @@ export function discoverLiteLLMModels(
     if (priceIn === null || priceOut === null) return { ...baseModel };
     const priceCacheRead = parsePerMillionPrice(entry.cache_read_input_token_cost);
     const priceCacheWrite = parsePerMillionPrice(entry.cache_creation_input_token_cost);
+    const resolvedCacheRead = priceCacheRead ?? baseModel.priceCacheRead;
+    const resolvedCacheWrite = priceCacheWrite ?? baseModel.priceCacheWrite;
+    const contextTier =
+      parseLiteLLMContextTier(
+        entry,
+        baseModel.provider,
+        priceIn,
+        resolvedCacheWrite,
+        resolvedCacheRead,
+      ) ?? baseModel.contextTier;
     const ctx =
       typeof entry.max_input_tokens === 'number' && entry.max_input_tokens > 0
         ? Math.round(entry.max_input_tokens)
@@ -437,9 +591,10 @@ export function discoverLiteLLMModels(
       ...baseModel,
       priceIn,
       priceOut,
-      priceCacheRead: priceCacheRead ?? baseModel.priceCacheRead,
-      priceCacheWrite: priceCacheWrite ?? baseModel.priceCacheWrite,
+      priceCacheRead: resolvedCacheRead,
+      priceCacheWrite: resolvedCacheWrite,
       contextWindow: ctx,
+      ...(contextTier ? { contextTier } : {}),
       source: 'litellm-live' as PriceSource,
       updatedAt: nowIso,
     };
@@ -666,7 +821,15 @@ export async function syncModelPrices(
           currentModels.map((m) => {
             if (m.isCustomOverride) return m;
             const match = candidateModels.find((c) => c.id === m.id);
-            return match ? { ...m, contextWindow: match.contextWindow, source: sourceUsed, updatedAt: syncedAt } : m;
+            return match
+              ? {
+                  ...m,
+                  contextWindow: match.contextWindow,
+                  ...(match.contextTier ? { contextTier: match.contextTier } : {}),
+                  source: sourceUsed,
+                  updatedAt: syncedAt,
+                }
+              : m;
           }),
           diffs,
           { source: sourceUsed, updatedAt: syncedAt },

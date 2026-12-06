@@ -8,7 +8,8 @@ use crate::adapters::{
     TranscriptAdapter,
 };
 use crate::daily::{
-    check_due_daily_summary, ensure_daily_rollover, local_date_today, record_daily_delta,
+    check_due_daily_summary, ensure_daily_rollover, local_date_today, record_daily_deltas_batch,
+    DailyDeltaRecord,
 };
 use crate::ipc::{build_overlay_config_slice, send_overlay_event};
 use crate::model_mapper::resolve_cli_model_pricing;
@@ -667,17 +668,21 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 .iter()
                 .find(|w| w.app_id == Some(cand.app_id));
             let mut delta_cost_usd = 0.0;
+            let mut delta_input_cost_usd = 0.0;
+            let mut delta_cache_write_cost_usd = 0.0;
+            let mut delta_cache_read_cost_usd = 0.0;
+            let mut delta_output_cost_usd = 0.0;
             let mut delta_tokens: u64 = 0;
             let mut delta_input: u64 = 0;
             let mut delta_cache_write: u64 = 0;
             let mut delta_cache_read: u64 = 0;
             let mut delta_output: u64 = 0;
             let mut delta_thinking: u64 = 0;
-            let turn_count = res.deltas.len() as u64;
             let mut latest_model = res
                 .latest_main_model
                 .unwrap_or_else(|| "unknown-model".to_string());
             let mut latest_provenance = "Snapshot Chuẩn".to_string();
+            let mut daily_entries: Vec<DailyDeltaRecord> = Vec::new();
 
             for d in &res.deltas {
                 let resolved = resolve_cli_model_pricing(
@@ -715,6 +720,10 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                     &resolved.pricing,
                 );
                 delta_cost_usd += receipt.total_prompt_cost_usd;
+                delta_input_cost_usd += receipt.uncached_input_usd;
+                delta_cache_write_cost_usd += receipt.cache_write_usd;
+                delta_cache_read_cost_usd += receipt.cache_read_usd;
+                delta_output_cost_usd += receipt.output_and_thinking_usd;
                 delta_input += d.uncached_input_tokens;
                 delta_cache_write += d.cache_write_tokens;
                 delta_cache_read += d.cache_read_tokens;
@@ -727,6 +736,23 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                     + d.thinking_tokens;
                 latest_model = d.model.clone();
                 latest_provenance = resolved.provenance_label;
+
+                daily_entries.push(DailyDeltaRecord {
+                    date: today.clone(),
+                    app_id: cand.app_id.as_str().to_string(),
+                    model: d.model.clone(),
+                    input_tokens: d.uncached_input_tokens,
+                    cache_write_tokens: d.cache_write_tokens,
+                    cache_read_tokens: d.cache_read_tokens,
+                    output_tokens: d.output_tokens,
+                    thinking_tokens: d.thinking_tokens,
+                    input_cost_usd: receipt.uncached_input_usd,
+                    cache_write_cost_usd: receipt.cache_write_usd,
+                    cache_read_cost_usd: receipt.cache_read_usd,
+                    output_cost_usd: receipt.output_and_thinking_usd,
+                    total_cost_usd: receipt.total_prompt_cost_usd,
+                    turn_count: 1,
+                });
 
                 state.total_input_tokens += d.uncached_input_tokens;
                 state.total_cache_write_tokens += d.cache_write_tokens;
@@ -756,6 +782,12 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 bucket.accumulated_usd = next_m.remainder_usd;
                 bucket.session_count = next_m.count;
                 bucket.total_spent_usd = next_total;
+                bucket.input_cost_usd = round10(bucket.input_cost_usd + delta_input_cost_usd);
+                bucket.cache_write_cost_usd =
+                    round10(bucket.cache_write_cost_usd + delta_cache_write_cost_usd);
+                bucket.cache_read_cost_usd =
+                    round10(bucket.cache_read_cost_usd + delta_cache_read_cost_usd);
+                bucket.output_cost_usd = round10(bucket.output_cost_usd + delta_output_cost_usd);
                 bucket.total_input_tokens += delta_input;
                 bucket.total_cache_write_tokens += delta_cache_write;
                 bucket.total_cache_read_tokens += delta_cache_read;
@@ -789,6 +821,12 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 pool.accumulated_usd = next_m.remainder_usd;
                 pool.session_count = next_m.count;
                 pool.total_spent_usd = next_total;
+                pool.input_cost_usd = round10(pool.input_cost_usd + delta_input_cost_usd);
+                pool.cache_write_cost_usd =
+                    round10(pool.cache_write_cost_usd + delta_cache_write_cost_usd);
+                pool.cache_read_cost_usd =
+                    round10(pool.cache_read_cost_usd + delta_cache_read_cost_usd);
+                pool.output_cost_usd = round10(pool.output_cost_usd + delta_output_cost_usd);
                 pool.total_input_tokens += delta_input;
                 pool.total_cache_write_tokens += delta_cache_write;
                 pool.total_cache_read_tokens += delta_cache_read;
@@ -803,19 +841,7 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 )
             };
 
-            record_daily_delta(
-                &data_dir,
-                &today,
-                cand.app_id.as_str(),
-                &latest_model,
-                delta_cost_usd,
-                delta_input,
-                delta_cache_write,
-                delta_cache_read,
-                delta_output,
-                delta_thinking,
-                turn_count,
-            );
+            record_daily_deltas_batch(&data_dir, &daily_entries);
 
             let (active_spawn_count, active_acc, active_count, active_total, fill_ratio) =
                 match config.quota_scope {
@@ -834,6 +860,13 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
             state.accumulated_usd = next_global.remainder_usd;
             state.session_count = next_global.count;
             state.total_spent_usd = next_global_total;
+            state.total_input_cost_usd = round10(state.total_input_cost_usd + delta_input_cost_usd);
+            state.total_cache_write_cost_usd =
+                round10(state.total_cache_write_cost_usd + delta_cache_write_cost_usd);
+            state.total_cache_read_cost_usd =
+                round10(state.total_cache_read_cost_usd + delta_cache_read_cost_usd);
+            state.total_output_cost_usd =
+                round10(state.total_output_cost_usd + delta_output_cost_usd);
             dirty = true;
 
             let ev = OverlayEvent::TurnDelta {

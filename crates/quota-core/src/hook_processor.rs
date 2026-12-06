@@ -1,6 +1,8 @@
 use crate::accumulator::compute_live_item_metrics;
 use crate::adapters::select_adapter;
-use crate::daily::{ensure_daily_rollover, local_date_today, record_daily_delta};
+use crate::daily::{
+    ensure_daily_rollover, local_date_today, record_daily_deltas_batch, DailyDeltaRecord,
+};
 use crate::ipc::{build_overlay_config_slice, send_overlay_event, IpcEndpoint};
 use crate::model_mapper::resolve_cli_model_pricing;
 use crate::models::{
@@ -44,6 +46,7 @@ pub struct InlineCardSummary {
     pub total_spent_usd: f64,
     pub turn_cost_usd: f64,
     pub turn_uncached_input: u64,
+    pub turn_cache_write: u64,
     pub turn_cache_read: u64,
     pub turn_output: u64,
     pub subagent_step_count: u64,
@@ -83,10 +86,19 @@ pub fn render_inline_markdown_card(summary: &InlineCardSummary) -> String {
         "◆ **XƯỞNG QUOTA** · `{}` ({}) · {} **{}%** · Tổng **+{}** món{}",
         summary.item_name, item_money, bar, pct, summary.session_count, spawned_tag
     );
+    let cache_write_part = if summary.turn_cache_write > 0 {
+        format!(
+            " · CacheW {}",
+            format_compact_tokens(summary.turn_cache_write as f64)
+        )
+    } else {
+        String::new()
+    };
     let line2 = format!(
-        "  Lượt này **+{}** (`In {} · Cache {} · Out {}`{}) · `{}` ({})",
+        "  Lượt này **+{}** (`In {}{} · Cache {} · Out {}`{}) · `{}` ({})",
         turn_money,
         format_compact_tokens(summary.turn_uncached_input as f64),
+        cache_write_part,
         format_compact_tokens(summary.turn_cache_read as f64),
         format_compact_tokens(summary.turn_output as f64),
         sub_tag,
@@ -298,6 +310,10 @@ pub fn process_hook_event(
     state.cursors = read_result.updated_cursors;
 
     let mut delta_cost_usd = 0.0;
+    let mut delta_input_cost_usd = 0.0;
+    let mut delta_cache_write_cost_usd = 0.0;
+    let mut delta_cache_read_cost_usd = 0.0;
+    let mut delta_output_cost_usd = 0.0;
     let mut delta_input: u64 = 0;
     let mut delta_cache_write: u64 = 0;
     let mut delta_cache_read: u64 = 0;
@@ -312,6 +328,7 @@ pub fn process_hook_event(
     let mut latest_provenance = "Snapshot Chuẩn".to_string();
 
     let mut recorded_turns: Vec<RecordedTurn> = Vec::new();
+    let mut daily_entries: Vec<DailyDeltaRecord> = Vec::new();
 
     for delta in &read_result.deltas {
         let resolution =
@@ -329,6 +346,10 @@ pub fn process_hook_event(
         );
 
         delta_cost_usd += receipt.total_prompt_cost_usd;
+        delta_input_cost_usd += receipt.uncached_input_usd;
+        delta_cache_write_cost_usd += receipt.cache_write_usd;
+        delta_cache_read_cost_usd += receipt.cache_read_usd;
+        delta_output_cost_usd += receipt.output_and_thinking_usd;
         delta_input += delta.uncached_input_tokens;
         delta_cache_write += delta.cache_write_tokens;
         delta_cache_read += delta.cache_read_tokens;
@@ -342,6 +363,23 @@ pub fn process_hook_event(
             latest_model = delta.model.clone();
             latest_provenance = resolution.provenance_label.clone();
         }
+
+        daily_entries.push(DailyDeltaRecord {
+            date: today.clone(),
+            app_id: app_id.as_str().to_string(),
+            model: delta.model.clone(),
+            input_tokens: delta.uncached_input_tokens,
+            cache_write_tokens: delta.cache_write_tokens,
+            cache_read_tokens: delta.cache_read_tokens,
+            output_tokens: delta.output_tokens,
+            thinking_tokens: delta.thinking_tokens,
+            input_cost_usd: receipt.uncached_input_usd,
+            cache_write_cost_usd: receipt.cache_write_usd,
+            cache_read_cost_usd: receipt.cache_read_usd,
+            output_cost_usd: receipt.output_and_thinking_usd,
+            total_cost_usd: receipt.total_prompt_cost_usd,
+            turn_count: 1,
+        });
 
         recorded_turns.push(RecordedTurn {
             id: format!("{}:{}", delta.conversation_id, delta.step_index),
@@ -358,6 +396,10 @@ pub fn process_hook_event(
             cache_read_tokens: delta.cache_read_tokens,
             output_tokens: delta.output_tokens,
             thinking_tokens: delta.thinking_tokens,
+            input_cost_usd: receipt.uncached_input_usd,
+            cache_write_cost_usd: receipt.cache_write_usd,
+            cache_read_cost_usd: receipt.cache_read_usd,
+            output_cost_usd: receipt.output_and_thinking_usd,
             cost_usd: receipt.total_prompt_cost_usd,
             is_subagent: delta.is_subagent,
         });
@@ -403,12 +445,17 @@ pub fn process_hook_event(
     if delta_cost_usd > 0.0 || !recorded_turns.is_empty() {
         state_dirty = true;
         let now_iso = Utc::now().to_rfc3339();
-        let turn_count = recorded_turns.len() as u64;
 
         if let Some(bucket) = state.sessions.get_mut(&session_key) {
             bucket.accumulated_usd = next_session_metrics.remainder_usd;
             bucket.session_count = next_session_metrics.count;
             bucket.total_spent_usd = next_session_total;
+            bucket.input_cost_usd = round10(bucket.input_cost_usd + delta_input_cost_usd);
+            bucket.cache_write_cost_usd =
+                round10(bucket.cache_write_cost_usd + delta_cache_write_cost_usd);
+            bucket.cache_read_cost_usd =
+                round10(bucket.cache_read_cost_usd + delta_cache_read_cost_usd);
+            bucket.output_cost_usd = round10(bucket.output_cost_usd + delta_output_cost_usd);
             bucket.total_input_tokens += delta_input;
             bucket.total_cache_write_tokens += delta_cache_write;
             bucket.total_cache_read_tokens += delta_cache_read;
@@ -423,6 +470,12 @@ pub fn process_hook_event(
             pool.accumulated_usd = next_pool_metrics.remainder_usd;
             pool.session_count = next_pool_metrics.count;
             pool.total_spent_usd = next_pool_total;
+            pool.input_cost_usd = round10(pool.input_cost_usd + delta_input_cost_usd);
+            pool.cache_write_cost_usd =
+                round10(pool.cache_write_cost_usd + delta_cache_write_cost_usd);
+            pool.cache_read_cost_usd =
+                round10(pool.cache_read_cost_usd + delta_cache_read_cost_usd);
+            pool.output_cost_usd = round10(pool.output_cost_usd + delta_output_cost_usd);
             pool.total_input_tokens += delta_input;
             pool.total_cache_write_tokens += delta_cache_write;
             pool.total_cache_read_tokens += delta_cache_read;
@@ -433,23 +486,17 @@ pub fn process_hook_event(
             pool.updated_at = now_iso;
         }
 
-        record_daily_delta(
-            &data_dir,
-            &today,
-            app_id.as_str(),
-            &latest_model,
-            delta_cost_usd,
-            delta_input,
-            delta_cache_write,
-            delta_cache_read,
-            delta_output,
-            delta_thinking,
-            turn_count,
-        );
+        record_daily_deltas_batch(&data_dir, &daily_entries);
 
         state.accumulated_usd = next_global_metrics.remainder_usd;
         state.session_count = next_global_metrics.count;
         state.total_spent_usd = next_global_total;
+        state.total_input_cost_usd = round10(state.total_input_cost_usd + delta_input_cost_usd);
+        state.total_cache_write_cost_usd =
+            round10(state.total_cache_write_cost_usd + delta_cache_write_cost_usd);
+        state.total_cache_read_cost_usd =
+            round10(state.total_cache_read_cost_usd + delta_cache_read_cost_usd);
+        state.total_output_cost_usd = round10(state.total_output_cost_usd + delta_output_cost_usd);
         state.total_input_tokens += delta_input;
         state.total_cache_write_tokens += delta_cache_write;
         state.total_cache_read_tokens += delta_cache_read;
@@ -470,6 +517,10 @@ pub fn process_hook_event(
                 cache_read_tokens: 0,
                 output_tokens: 0,
                 thinking_tokens: 0,
+                input_cost_usd: 0.0,
+                cache_write_cost_usd: 0.0,
+                cache_read_cost_usd: 0.0,
+                output_cost_usd: 0.0,
                 cost_usd: 0.0,
                 subagent_step_count: 0,
                 model: latest_model.clone(),
@@ -485,6 +536,14 @@ pub fn process_hook_event(
             cache_read_tokens: prev_pending.cache_read_tokens + delta_cache_read,
             output_tokens: prev_pending.output_tokens + delta_output,
             thinking_tokens: prev_pending.thinking_tokens + delta_thinking,
+            input_cost_usd: round10(prev_pending.input_cost_usd + delta_input_cost_usd),
+            cache_write_cost_usd: round10(
+                prev_pending.cache_write_cost_usd + delta_cache_write_cost_usd,
+            ),
+            cache_read_cost_usd: round10(
+                prev_pending.cache_read_cost_usd + delta_cache_read_cost_usd,
+            ),
+            output_cost_usd: round10(prev_pending.output_cost_usd + delta_output_cost_usd),
             cost_usd: round10(prev_pending.cost_usd + delta_cost_usd),
             subagent_step_count: prev_pending.subagent_step_count + subagent_step_count,
             model: latest_model.clone(),
@@ -564,6 +623,7 @@ pub fn process_hook_event(
                     total_spent_usd: active_bucket.total_spent_usd,
                     turn_cost_usd: pending.cost_usd,
                     turn_uncached_input: pending.uncached_input_tokens,
+                    turn_cache_write: pending.cache_write_tokens,
                     turn_cache_read: pending.cache_read_tokens,
                     turn_output: pending.output_tokens + pending.thinking_tokens,
                     subagent_step_count: pending.subagent_step_count,

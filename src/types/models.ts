@@ -20,6 +20,14 @@ export type CurrencyCode = 'USD' | 'VND';
 
 export const DEFAULT_VND_RATE = 25_450;
 
+export interface ContextPricingTier {
+  thresholdTokens: number;
+  priceIn: number;
+  priceCacheWrite: number;
+  priceCacheRead: number;
+  priceOut: number;
+}
+
 export interface ModelPricing {
   id: string;
   openRouterId?: string;
@@ -34,6 +42,7 @@ export interface ModelPricing {
   updatedAt: string;       // ISO-8601
   officialPricingUrl: string;
   isCustomOverride?: boolean;
+  contextTier?: ContextPricingTier;
 }
 
 export interface CostReceipt {

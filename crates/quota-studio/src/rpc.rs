@@ -10,6 +10,7 @@ use quota_core::models::{
     AudioTimbre, OverlayEvent, SoundBundle, SoundBundleFallback, SoundChannel,
 };
 use quota_core::price_registry::maybe_auto_sync_pricing;
+use quota_core::recalculate::{recalculate_all_costs, RecalculateOptions};
 use quota_core::sound_bundles::is_built_in_bundle_id;
 use quota_core::storage::{
     acquire_state_lock, atomic_write_json, get_active_catalog_item, load_custom_items,
@@ -336,7 +337,34 @@ pub fn dispatch_sync(ctx: &mut RpcContext, action: &str, payload: &Value) -> Rpc
         },
 
         "syncPricesNow" => {
-            let resp = run_sync_prices_now(&ctx.data_dir);
+            let recalc = payload
+                .get("recalculate")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let resp = run_sync_prices_now(&ctx.data_dir, recalc, ctx.ipc_endpoint_override.as_ref());
+            ctx.last_cfg_mtime = file_mtime_ns(&ctx.data_dir.join("config.json"));
+            RpcDispatchOutcome {
+                response: resp,
+                new_window_title: None,
+                close_window: false,
+            }
+        }
+
+        "recalculateCosts" => {
+            let sync_first = payload
+                .get("syncPrices")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let scan_transcripts = payload
+                .get("scanTranscripts")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let resp = run_recalculate_costs(
+                &ctx.data_dir,
+                sync_first,
+                scan_transcripts,
+                ctx.ipc_endpoint_override.as_ref(),
+            );
             ctx.last_cfg_mtime = file_mtime_ns(&ctx.data_dir.join("config.json"));
             RpcDispatchOutcome {
                 response: resp,
@@ -498,11 +526,62 @@ pub fn run_refresh_quota(data_dir: &Path) -> RpcResponse {
 }
 
 /// Background-safe pricing sync helper (`syncPricesNow`).
-pub fn run_sync_prices_now(data_dir: &Path) -> RpcResponse {
+pub fn run_sync_prices_now(
+    data_dir: &Path,
+    recalculate: bool,
+    endpoint_override: Option<&IpcEndpoint>,
+) -> RpcResponse {
     let res = maybe_auto_sync_pricing(data_dir, true);
+    let config = load_plugin_config(data_dir);
+    if recalculate && res.is_some() {
+        let recalc = recalculate_all_costs(
+            data_dir,
+            &RecalculateOptions {
+                sync_prices_first: false,
+                scan_transcripts: true,
+                home_dir_override: None,
+                broadcast_ipc: true,
+                ipc_endpoint_override: endpoint_override.cloned(),
+            },
+        );
+        return RpcResponse::ok(json!({
+            "synced": true,
+            "result": res,
+            "config": recalc.config,
+            "state": slim_state_for_studio(recalc.state),
+            "dailyHistory": recalc.daily_history,
+            "recalculateSummary": recalc.summary,
+        }));
+    }
     RpcResponse::ok(json!({
         "synced": res.is_some(),
         "result": res,
+        "config": config,
+    }))
+}
+
+/// Background-safe cost re-conversion helper (`recalculateCosts`).
+pub fn run_recalculate_costs(
+    data_dir: &Path,
+    sync_prices_first: bool,
+    scan_transcripts: bool,
+    endpoint_override: Option<&IpcEndpoint>,
+) -> RpcResponse {
+    let recalc = recalculate_all_costs(
+        data_dir,
+        &RecalculateOptions {
+            sync_prices_first,
+            scan_transcripts,
+            home_dir_override: None,
+            broadcast_ipc: true,
+            ipc_endpoint_override: endpoint_override.cloned(),
+        },
+    );
+    RpcResponse::ok(json!({
+        "summary": recalc.summary,
+        "config": recalc.config,
+        "state": slim_state_for_studio(recalc.state),
+        "dailyHistory": recalc.daily_history,
     }))
 }
 
@@ -938,5 +1017,52 @@ mod tests {
         assert_eq!(slim.cli_pools.len(), 1);
         assert_eq!(slim.total_spent_usd, 42.5);
         assert_eq!(slim.session_count, 12);
+    }
+
+    #[test]
+    fn recalculate_costs_rpc_reprices_and_broadcasts_state() {
+        let dir = temp_test_dir("recalc_rpc");
+        let mut server = IpcServer::bind(&IpcEndpoint::Tcp {
+            host: "127.0.0.1".to_string(),
+            port: 0,
+        })
+        .expect("bind loopback ipc server");
+        let ep = server.endpoint();
+        let mut ctx = make_ctx(&dir, Some(ep));
+
+        let mut st = load_plugin_state(&dir);
+        st.total_spent_usd = 50.0;
+        let b = quota_core::storage::get_or_create_session_bucket(
+            &mut st,
+            "agy:s1",
+            quota_core::storage::SessionBucketMeta {
+                app_id: Some(quota_core::models::TrackedAppId::AntigravityCli),
+                last_model: Some("gemini-4-neon".to_string()),
+                ..Default::default()
+            },
+        );
+        b.total_input_tokens = 1_000_000;
+        b.total_cache_read_tokens = 2_000_000;
+        b.total_output_tokens = 100_000;
+        b.total_spent_usd = 50.0;
+        save_plugin_state(&st, &dir).unwrap();
+
+        let out = dispatch_sync(
+            &mut ctx,
+            "recalculateCosts",
+            &json!({ "syncPrices": false, "scanTranscripts": false }),
+        );
+        assert!(out.response.ok);
+        let data = out.response.data.unwrap();
+        // 1M*$3 ($3) + 2M*$0.15 ($0.3) + 100k*$15 ($1.5) = $4.80
+        assert!((data["summary"]["newTotalSpentUSD"].as_f64().unwrap() - 4.8).abs() < 1e-6);
+        assert!((data["state"]["totalSpentUSD"].as_f64().unwrap() - 4.8).abs() < 1e-6);
+
+        let events = server.poll_events();
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, OverlayEvent::ConfigUpdated { state: Some(_), .. })));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

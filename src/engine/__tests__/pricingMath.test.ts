@@ -47,4 +47,60 @@ describe('pricingMath', () => {
     expect(formatMoney(0, 'USD', DEFAULT_VND_RATE)).toBe('$0.00');
     expect(formatMoney(0, 'VND', DEFAULT_VND_RATE)).toBe('0₫');
   });
+
+  it('applies context-tiered rates when total input context exceeds thresholdTokens', () => {
+    const gptAstra = SNAPSHOT_MODELS.find((m) => m.id === 'gpt-6.2-astra')!;
+    expect(gptAstra.contextTier?.thresholdTokens).toBe(272_000);
+
+    // At or below 272k total input -> base tier ($8 in, $0.40 cache read, $40 out)
+    const below = calculateCostReceipt(
+      {
+        uncachedInputTokens: 72_000,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 200_000,
+        outputTokens: 10_000,
+        thinkingTokens: 0,
+        agenticTurns: 1,
+      },
+      gptAstra,
+    );
+    expect(below.uncachedInputUSD).toBeCloseTo(0.576, 8);
+    expect(below.cacheReadUSD).toBeCloseTo(0.08, 8);
+    expect(below.outputAndThinkingUSD).toBeCloseTo(0.4, 8);
+
+    // Above 272k total input -> high tier ($16 in, $0.80 cache read, $60 out)
+    const above = calculateCostReceipt(
+      {
+        uncachedInputTokens: 100_000,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 200_000,
+        outputTokens: 10_000,
+        thinkingTokens: 0,
+        agenticTurns: 1,
+      },
+      gptAstra,
+    );
+    expect(above.uncachedInputUSD).toBeCloseTo(1.6, 8);
+    expect(above.cacheReadUSD).toBeCloseTo(0.16, 8);
+    expect(above.outputAndThinkingUSD).toBeCloseTo(0.6, 8);
+
+    // Claude Haiku 5.5 (>100k threshold: $0.50 in, $0.625 cache write, $0.05 cache read, $2.50 out)
+    const haiku = SNAPSHOT_MODELS.find((m) => m.id === 'claude-haiku-5.5')!;
+    expect(haiku.contextTier?.thresholdTokens).toBe(100_000);
+    const haikuHigh = calculateCostReceipt(
+      {
+        uncachedInputTokens: 100_000,
+        cacheWriteTokens: 10_000,
+        cacheReadTokens: 50_000,
+        outputTokens: 10_000,
+        thinkingTokens: 0,
+        agenticTurns: 1,
+      },
+      haiku,
+    );
+    expect(haikuHigh.uncachedInputUSD).toBeCloseTo(0.05, 8);
+    expect(haikuHigh.cacheWriteUSD).toBeCloseTo(0.00625, 8);
+    expect(haikuHigh.cacheReadUSD).toBeCloseTo(0.0025, 8);
+    expect(haikuHigh.outputAndThinkingUSD).toBeCloseTo(0.025, 8);
+  });
 });

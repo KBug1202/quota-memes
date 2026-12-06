@@ -145,7 +145,15 @@ fn data_catalogs_and_i18n_counts() {
     assert!(categories.contains(&ItemCategory::Food));
 
     assert_eq!(price_dictionary().len(), 15);
-    assert_eq!(snapshot_models().len(), 32);
+    let snaps = snapshot_models();
+    assert_eq!(snaps.len(), 64);
+    for m in &snaps {
+        assert!(m.price_in > 0.0, "price_in > 0 for {}", m.id);
+        assert!(m.price_out > 0.0, "price_out > 0 for {}", m.id);
+        assert!(m.price_cache_read >= 0.0, "price_cache_read >= 0 for {}", m.id);
+        assert!(m.price_cache_write >= 0.0, "price_cache_write >= 0 for {}", m.id);
+        assert!(!m.official_pricing_url.is_empty(), "official_pricing_url for {}", m.id);
+    }
 
     assert!(official_pricing_url(ProviderName::Anthropic).contains("anthropic.com"));
     assert!(official_pricing_url(ProviderName::OpenAI).contains("openai.com"));
@@ -2000,6 +2008,229 @@ fn hook_throttles_post_invocation_but_allows_stop_and_skips_clean_writes() {
         fs::read_to_string(data_dir.join("state.json")).unwrap(),
         state_raw_before_noop
     );
+
+    let _ = fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn context_tiered_pricing_canonical_mapping_and_recalculate_pipeline() {
+    use quota_core::daily::{record_daily_deltas_batch, DailyDeltaRecord};
+    use quota_core::ipc::{IpcEndpoint, IpcServer};
+    use quota_core::recalculate::{recalculate_all_costs, RecalculateOptions};
+
+    let models = snapshot_models();
+    let empty_overrides = BTreeMap::new();
+
+    // 1. Context-tiered pricing: GPT-6.2 Astra <=272k vs >272k
+    let astra = models.iter().find(|m| m.id == "gpt-6.2-astra").unwrap();
+    let below_tier = calculate_cost_receipt(
+        &TokenUsageInput {
+            uncached_input_tokens: 100_000.0,
+            cache_write_tokens: 0.0,
+            cache_read_tokens: 100_000.0,
+            output_tokens: 10_000.0,
+            thinking_tokens: 0.0,
+            agentic_turns: 1.0,
+        },
+        astra,
+    );
+    // 100k*$8 + 100k*$0.4 + 10k*$40 = 0.8 + 0.04 + 0.4 = 1.24
+    assert_close(below_tier.uncached_input_usd, 0.8, 1e-8);
+    assert_close(below_tier.cache_read_usd, 0.04, 1e-8);
+    assert_close(below_tier.output_and_thinking_usd, 0.4, 1e-8);
+    assert_close(below_tier.turn_cost_usd, 1.24, 1e-8);
+
+    let above_tier = calculate_cost_receipt(
+        &TokenUsageInput {
+            uncached_input_tokens: 100_000.0,
+            cache_write_tokens: 0.0,
+            cache_read_tokens: 200_000.0, // total prompt context = 300k > 272k
+            output_tokens: 10_000.0,
+            thinking_tokens: 0.0,
+            agentic_turns: 1.0,
+        },
+        astra,
+    );
+    // 100k*$16 + 200k*$0.8 + 10k*$60 = 1.6 + 0.16 + 0.6 = 2.36
+    assert_close(above_tier.uncached_input_usd, 1.6, 1e-8);
+    assert_close(above_tier.cache_read_usd, 0.16, 1e-8);
+    assert_close(above_tier.output_and_thinking_usd, 0.6, 1e-8);
+    assert_close(above_tier.turn_cost_usd, 2.36, 1e-8);
+
+    // 2. Canonical dot/dash exact match: claude-opus-4-6 -> claude-opus-4.6 ($5/$25, NOT claude-opus-4 $15/$75)
+    let opus46 = resolve_cli_model_pricing("claude-opus-4-6", &models, &empty_overrides);
+    assert_eq!(opus46.matched_model_id, "claude-opus-4.6");
+    assert_eq!(opus46.match_type, ModelMatchType::Exact);
+    assert_close(opus46.pricing.price_in, 5.0, 1e-9);
+    assert_close(opus46.pricing.price_out, 25.0, 1e-9);
+
+    // Dynamic suffix stripping on newly discovered model
+    let mut custom_catalog = models.clone();
+    custom_catalog.push(ModelPricing {
+        id: "nova-ultra-2.5".to_string(),
+        open_router_id: None,
+        name: "Nova Ultra 2.5".to_string(),
+        provider: ProviderName::Custom,
+        price_in: 1.5,
+        price_cache_write: 1.5,
+        price_cache_read: 0.15,
+        price_out: 6.0,
+        context_window: 200_000,
+        source: PriceSource::ModelsDev,
+        updated_at: "2026-12-07T00:00:00Z".to_string(),
+        official_pricing_url: String::new(),
+        is_custom_override: None,
+        context_tier: None,
+    });
+    let dyn_res = resolve_cli_model_pricing("nova-ultra-2-5-xhigh", &custom_catalog, &empty_overrides);
+    assert_eq!(dyn_res.matched_model_id, "nova-ultra-2.5");
+    assert_eq!(dyn_res.match_type, ModelMatchType::FamilyMapped);
+
+    // 3. models.dev context tier parsing & stale non-Anthropic cache_write sanitization
+    let (md_parsed, _) = normalize_models_dev_models(
+        &json!({
+            "google": {
+                "models": {
+                    "gemini-2.5-pro": {
+                        "name": "Gemini 2.5 Pro",
+                        "cost": {
+                            "input": 0.75,
+                            "output": 3.75,
+                            "cache_read": 0.075,
+                            "context_over_200k": { "input": 1.5, "output": 7.5, "cache_read": 0.15 }
+                        }
+                    }
+                }
+            }
+        }),
+        &models,
+        "2026-12-07T00:00:00Z",
+        false,
+    );
+    let g25 = md_parsed.iter().find(|m| m.id == "gemini-2.5-pro").unwrap();
+    assert_close(g25.price_in, 0.75, 1e-9);
+    assert_close(g25.price_cache_write, 0.75, 1e-9); // sanitized from stale 1.25 -> 0.75
+    let g25_tier = g25.context_tier.as_ref().expect("parsed context_over_200k tier");
+    assert_eq!(g25_tier.threshold_tokens, 200_000);
+    assert_close(g25_tier.price_in, 1.5, 1e-9);
+    assert_close(g25_tier.price_out, 7.5, 1e-9);
+
+    // 4. Multi-model batch daily recording + non-destructive recalculate_all_costs + IPC hot-reload
+    let data_dir = make_temp_dir("recalc-pipeline");
+    let mut cfg = create_default_plugin_config();
+    cfg.selected_item_id = "mi-hao-hao".to_string(); // $0.20 per item
+    save_plugin_config(&cfg, &data_dir).unwrap();
+
+    // Seed mixed-model daily history with intentionally stale cost ($99.0)
+    record_daily_deltas_batch(
+        &data_dir,
+        &[
+            DailyDeltaRecord {
+                date: "2026-12-07".to_string(),
+                app_id: "antigravity-cli".to_string(),
+                model: "gemini-4-neon-xhigh".to_string(),
+                input_tokens: 1_000_000,
+                cache_write_tokens: 0,
+                cache_read_tokens: 10_000_000,
+                output_tokens: 100_000,
+                thinking_tokens: 0,
+                input_cost_usd: 50.0,
+                cache_write_cost_usd: 0.0,
+                cache_read_cost_usd: 25.0,
+                output_cost_usd: 24.0,
+                total_cost_usd: 99.0,
+                turn_count: 5,
+            },
+            DailyDeltaRecord {
+                date: "2026-12-07".to_string(),
+                app_id: "antigravity-cli".to_string(),
+                model: "claude-opus-4-6".to_string(),
+                input_tokens: 200_000,
+                cache_write_tokens: 100_000,
+                cache_read_tokens: 1_000_000,
+                output_tokens: 40_000,
+                thinking_tokens: 0,
+                input_cost_usd: 10.0,
+                cache_write_cost_usd: 5.0,
+                cache_read_cost_usd: 5.0,
+                output_cost_usd: 10.0,
+                total_cost_usd: 30.0,
+                turn_count: 2,
+            },
+        ],
+    );
+
+    let mut st = load_plugin_state(&data_dir);
+    st.active_date = "2026-12-07".to_string();
+    st.cursors.insert("conv-keep".to_string(), vec![1, 2, 3]);
+    st.total_spent_usd = 99.0;
+    let b = quota_core::storage::get_or_create_session_bucket(
+        &mut st,
+        "agy:conv-keep",
+        SessionBucketMeta {
+            app_id: Some(TrackedAppId::AntigravityCli),
+            last_model: Some("gemini-4-neon-xhigh".to_string()),
+            ..Default::default()
+        },
+    );
+    b.total_input_tokens = 1_000_000;
+    b.total_cache_read_tokens = 10_000_000;
+    b.total_output_tokens = 100_000;
+    b.total_spent_usd = 99.0;
+    let p = quota_core::storage::get_or_create_cli_pool(
+        &mut st,
+        TrackedAppId::AntigravityCli,
+        SessionBucketMeta {
+            last_model: Some("gemini-4-neon-xhigh".to_string()),
+            ..Default::default()
+        },
+    );
+    p.total_input_tokens = 1_000_000;
+    p.total_cache_read_tokens = 10_000_000;
+    p.total_output_tokens = 100_000;
+    p.total_spent_usd = 99.0;
+    save_plugin_state(&st, &data_dir).unwrap();
+
+    let mut server = IpcServer::bind(&IpcEndpoint::Tcp {
+        host: "127.0.0.1".to_string(),
+        port: 0,
+    })
+    .expect("bind loopback ipc server");
+    let ep = server.endpoint();
+
+    let recalc = recalculate_all_costs(
+        &data_dir,
+        &RecalculateOptions {
+            sync_prices_first: false,
+            scan_transcripts: false,
+            home_dir_override: None,
+            broadcast_ipc: true,
+            ipc_endpoint_override: Some(ep),
+        },
+    );
+
+    // Expected gemini-4-neon: 1M*$3 ($3.0) + 10M*$0.15 ($1.5) + 100k*$15 ($1.5) = $6.00
+    assert_close(recalc.summary.old_total_spent_usd, 99.0, 1e-6);
+    assert_close(recalc.summary.new_total_spent_usd, 6.0, 1e-6);
+    assert_close(recalc.state.total_input_cost_usd, 3.0, 1e-6);
+    assert_close(recalc.state.total_cache_read_cost_usd, 1.5, 1e-6);
+    assert_close(recalc.state.total_output_cost_usd, 1.5, 1e-6);
+    assert_eq!(recalc.state.session_count, 30); // $6.00 / $0.20 = 30 packs
+    assert_eq!(recalc.state.cursors.get("conv-keep"), Some(&vec![1, 2, 3]));
+
+    // Expected daily: gemini-4-neon ($6.00) + claude-opus-4-6 (0.2M*$5=$1 + 0.1M*$6.25=$0.625 + 1M*$0.5=$0.5 + 40k*$25=$1.0 = $3.125) = $9.125
+    let day = &recalc.daily_history.days["2026-12-07"];
+    assert_close(day.total_spent_usd, 9.125, 1e-6);
+    assert_close(day.by_model["gemini-4-neon-xhigh"].total_spent_usd, 6.0, 1e-6);
+    assert_close(day.by_model["claude-opus-4-6"].total_spent_usd, 3.125, 1e-6);
+    assert_close(day.by_model["claude-opus-4-6"].cache_write_cost_usd, 0.625, 1e-6);
+
+    // IPC ConfigUpdated broadcast delivered updated state to live overlay
+    let events = server.poll_events();
+    assert!(events.iter().any(|e| matches!(
+        e,
+        OverlayEvent::ConfigUpdated { state: Some(s), .. } if (s.total_spent_usd - 6.0).abs() < 1e-6
+    )));
 
     let _ = fs::remove_dir_all(&data_dir);
 }

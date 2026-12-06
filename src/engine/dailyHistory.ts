@@ -45,6 +45,10 @@ function normalizeBreakdownMap(
     result[key] = {
       label: rawLabel,
       costUSD: toNonNegFinite(rawEntry.costUSD ?? rawEntry.totalSpentUSD),
+      inputCostUSD: toNonNegFinite(rawEntry.inputCostUSD),
+      cacheWriteCostUSD: toNonNegFinite(rawEntry.cacheWriteCostUSD),
+      cacheReadCostUSD: toNonNegFinite(rawEntry.cacheReadCostUSD),
+      outputCostUSD: toNonNegFinite(rawEntry.outputCostUSD),
       totalTokens: toNonNegFinite(rawEntry.totalTokens),
       inputTokens: toNonNegFinite(rawEntry.inputTokens),
       cacheWriteTokens: toNonNegFinite(rawEntry.cacheWriteTokens),
@@ -91,6 +95,10 @@ export function normalizeDailyHistory(raw: unknown): DailyHistoryFile {
       days[dateKey] = {
         date,
         totalCostUSD: toNonNegFinite(rawRec.totalCostUSD ?? rawRec.totalSpentUSD),
+        inputCostUSD: toNonNegFinite(rawRec.inputCostUSD),
+        cacheWriteCostUSD: toNonNegFinite(rawRec.cacheWriteCostUSD),
+        cacheReadCostUSD: toNonNegFinite(rawRec.cacheReadCostUSD),
+        outputCostUSD: toNonNegFinite(rawRec.outputCostUSD),
         totalTokens: toNonNegFinite(rawRec.totalTokens),
         inputTokens: toNonNegFinite(rawRec.inputTokens),
         cacheWriteTokens: toNonNegFinite(rawRec.cacheWriteTokens),

@@ -279,6 +279,26 @@ pub fn handle_daily(args: &[String]) -> i32 {
     let is_en = config.language == LanguageCode::En;
     let cost_str = format_money(record.total_spent_usd, config.currency, config.vnd_rate);
     let out_and_think = record.output_tokens + record.thinking_tokens;
+    let has_split_costs = record.input_cost_usd > 0.0
+        || record.cache_write_cost_usd > 0.0
+        || record.cache_read_cost_usd > 0.0
+        || record.output_cost_usd > 0.0;
+    let cw_part = if record.cache_write_tokens > 0 {
+        if has_split_costs {
+            format!(
+                " · CacheW {} ({})",
+                format_compact_tokens(record.cache_write_tokens as f64),
+                format_money(record.cache_write_cost_usd, config.currency, config.vnd_rate)
+            )
+        } else {
+            format!(
+                " · CacheW {}",
+                format_compact_tokens(record.cache_write_tokens as f64)
+            )
+        }
+    } else {
+        String::new()
+    };
 
     if is_en {
         println!("◆ DAILY SUMMARY · {period}");
@@ -286,30 +306,64 @@ pub fn handle_daily(args: &[String]) -> i32 {
             "  Converted: {:.2} {} (+{} items)",
             conversion.exact_units, item.name, conversion.whole_count
         );
-        println!(
-            "  Cost:      {} · {} tokens (In {} · Cache {} · Out {}) · {} turns",
-            cost_str,
-            format_compact_tokens(record.total_tokens as f64),
-            format_compact_tokens(record.input_tokens as f64),
-            format_compact_tokens(record.cache_read_tokens as f64),
-            format_compact_tokens(out_and_think as f64),
-            record.turn_count,
-        );
+        if has_split_costs {
+            println!(
+                "  Cost:      {} · {} tokens (In {} [{}]{} · CacheR {} [{}] · Out {} [{}]) · {} turns",
+                cost_str,
+                format_compact_tokens(record.total_tokens as f64),
+                format_compact_tokens(record.input_tokens as f64),
+                format_money(record.input_cost_usd, config.currency, config.vnd_rate),
+                cw_part,
+                format_compact_tokens(record.cache_read_tokens as f64),
+                format_money(record.cache_read_cost_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(out_and_think as f64),
+                format_money(record.output_cost_usd, config.currency, config.vnd_rate),
+                record.turn_count,
+            );
+        } else {
+            println!(
+                "  Cost:      {} · {} tokens (In {}{} · Cache {} · Out {}) · {} turns",
+                cost_str,
+                format_compact_tokens(record.total_tokens as f64),
+                format_compact_tokens(record.input_tokens as f64),
+                cw_part,
+                format_compact_tokens(record.cache_read_tokens as f64),
+                format_compact_tokens(out_and_think as f64),
+                record.turn_count,
+            );
+        }
     } else {
         println!("◆ TỔNG KẾT QUOTA · {period}");
         println!(
             "  Quy đổi:  {:.2} {} (+{} món)",
             conversion.exact_units, item.name, conversion.whole_count
         );
-        println!(
-            "  Chi phí:  {} · {} token (In {} · Cache {} · Out {}) · {} lượt",
-            cost_str,
-            format_compact_tokens(record.total_tokens as f64),
-            format_compact_tokens(record.input_tokens as f64),
-            format_compact_tokens(record.cache_read_tokens as f64),
-            format_compact_tokens(out_and_think as f64),
-            record.turn_count,
-        );
+        if has_split_costs {
+            println!(
+                "  Chi phí:  {} · {} token (In {} [{}]{} · CacheR {} [{}] · Out {} [{}]) · {} lượt",
+                cost_str,
+                format_compact_tokens(record.total_tokens as f64),
+                format_compact_tokens(record.input_tokens as f64),
+                format_money(record.input_cost_usd, config.currency, config.vnd_rate),
+                cw_part,
+                format_compact_tokens(record.cache_read_tokens as f64),
+                format_money(record.cache_read_cost_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(out_and_think as f64),
+                format_money(record.output_cost_usd, config.currency, config.vnd_rate),
+                record.turn_count,
+            );
+        } else {
+            println!(
+                "  Chi phí:  {} · {} token (In {}{} · Cache {} · Out {}) · {} lượt",
+                cost_str,
+                format_compact_tokens(record.total_tokens as f64),
+                format_compact_tokens(record.input_tokens as f64),
+                cw_part,
+                format_compact_tokens(record.cache_read_tokens as f64),
+                format_compact_tokens(out_and_think as f64),
+                record.turn_count,
+            );
+        }
     }
 
     let top_apps = sorted_top_breakdown(&record.by_app);

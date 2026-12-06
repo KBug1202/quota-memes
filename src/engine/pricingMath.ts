@@ -23,10 +23,20 @@ export function calculateCostReceipt(
     nonNegativeFinite(usage.outputTokens) + nonNegativeFinite(usage.thinkingTokens);
   const agenticTurns = nonNegativeFinite(usage.agenticTurns);
 
-  const priceIn = nonNegativeFinite(pricing.priceIn);
-  const priceCacheWrite = nonNegativeFinite(pricing.priceCacheWrite);
-  const priceCacheRead = nonNegativeFinite(pricing.priceCacheRead);
-  const priceOut = nonNegativeFinite(pricing.priceOut);
+  const promptContextTokens = uncachedTokens + cacheWriteTokens + cacheReadTokens;
+  const useTier =
+    pricing.contextTier &&
+    pricing.contextTier.thresholdTokens > 0 &&
+    promptContextTokens > pricing.contextTier.thresholdTokens;
+
+  const priceIn = nonNegativeFinite(useTier ? pricing.contextTier!.priceIn : pricing.priceIn);
+  const priceCacheWrite = nonNegativeFinite(
+    useTier ? pricing.contextTier!.priceCacheWrite : pricing.priceCacheWrite,
+  );
+  const priceCacheRead = nonNegativeFinite(
+    useTier ? pricing.contextTier!.priceCacheRead : pricing.priceCacheRead,
+  );
+  const priceOut = nonNegativeFinite(useTier ? pricing.contextTier!.priceOut : pricing.priceOut);
 
   const uncachedInputUSD = (uncachedTokens * priceIn) / TOKENS_PER_MILLION;
   const cacheWriteUSD = (cacheWriteTokens * priceCacheWrite) / TOKENS_PER_MILLION;

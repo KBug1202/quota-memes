@@ -272,8 +272,17 @@ export interface StudioStrings {
   dailyBreakdownModel: string;
   dailyInputLabel: string;
   dailyCacheLabel: string;
+  dailyCacheReadLabel: string;
+  dailyCacheWriteLabel: string;
   dailyOutputLabel: string;
   dailyTurnsLabel: string;
+  recalculateBtn: string;
+  recalculatingBtn: string;
+  recalculatedMsg: (oldStr: string, newStr: string, days: number) => string;
+  officialPricingLinkBtn: string;
+  contextTierLabel: (kTokens: number, pIn: number, pCr: number, pOut: number) => string;
+  conversionPerItemTitle: (itemName: string, itemMoney: string) => string;
+  tokensPerItemUnit: string;
   dailyControlsTitle: string;
   dailyResetMidnightLabel: string;
   dailyResetMidnightDesc: string;
@@ -538,10 +547,22 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailyNoActivity: 'Chưa có token nào được ghi nhận trong ngày này.',
     dailyBreakdownCli: 'Phân bổ theo CLI / App',
     dailyBreakdownModel: 'Phân bổ theo Model AI',
-    dailyInputLabel: 'Input',
+    dailyInputLabel: 'Input (Đọc)',
     dailyCacheLabel: 'Cache',
+    dailyCacheReadLabel: 'Cache Read',
+    dailyCacheWriteLabel: 'Cache Write',
     dailyOutputLabel: 'Output',
     dailyTurnsLabel: 'lượt',
+    recalculateBtn: 'Quy đổi lại',
+    recalculatingBtn: 'Đang quy đổi...',
+    recalculatedMsg: (oldStr, newStr, days) =>
+      `Đã quy đổi lại theo giá Input/Cache/Output: ${oldStr} -> ${newStr} (${days} ngày).`,
+    officialPricingLinkBtn: 'Bảng giá hãng',
+    contextTierLabel: (kTokens, pIn, pCr, pOut) =>
+      `>${kTokens}k ctx: In $${pIn} · Cache $${pCr} · Out $${pOut}`,
+    conversionPerItemTitle: (itemName, itemMoney) =>
+      `Quy đổi 1 ${itemName} (${itemMoney}) theo từng loại token`,
+    tokensPerItemUnit: 'tok / món',
     dailyControlsTitle: 'Cài đặt Tổng kết ngày & Gộp Quota CLI',
     dailyResetMidnightLabel: 'Tự đặt lại Overlay lúc 00:00 mỗi ngày',
     dailyResetMidnightDesc: 'Tự động reset bộ đếm nổi sang ngày mới lúc nửa đêm (lịch sử ngày cũ vẫn được lưu trọn vẹn).',
@@ -804,10 +825,22 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailyNoActivity: 'No AI token activity recorded for this day.',
     dailyBreakdownCli: 'Breakdown by CLI / App',
     dailyBreakdownModel: 'Breakdown by AI Model',
-    dailyInputLabel: 'Input',
+    dailyInputLabel: 'Input (Read)',
     dailyCacheLabel: 'Cache',
+    dailyCacheReadLabel: 'Cache Read',
+    dailyCacheWriteLabel: 'Cache Write',
     dailyOutputLabel: 'Output',
     dailyTurnsLabel: 'turns',
+    recalculateBtn: 'Re-convert',
+    recalculatingBtn: 'Re-converting...',
+    recalculatedMsg: (oldStr, newStr, days) =>
+      `Re-converted with Input/Cache/Output rates: ${oldStr} -> ${newStr} (${days} day(s)).`,
+    officialPricingLinkBtn: 'Official Docs',
+    contextTierLabel: (kTokens, pIn, pCr, pOut) =>
+      `>${kTokens}k ctx: In $${pIn} · Cache $${pCr} · Out $${pOut}`,
+    conversionPerItemTitle: (itemName, itemMoney) =>
+      `1 ${itemName} (${itemMoney}) equivalent by token type`,
+    tokensPerItemUnit: 'tok / item',
     dailyControlsTitle: 'Daily Rollover & Shared CLI Quota Settings',
     dailyResetMidnightLabel: 'Auto-reset Overlay at midnight (00:00)',
     dailyResetMidnightDesc: 'Starts a fresh floating counter each day at midnight while preserving full daily history.',

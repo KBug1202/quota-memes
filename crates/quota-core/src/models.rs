@@ -69,6 +69,16 @@ pub struct TokenUsageInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct ContextPricingTier {
+    pub threshold_tokens: u64,
+    pub price_in: f64,
+    pub price_cache_write: f64,
+    pub price_cache_read: f64,
+    pub price_out: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ModelPricing {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -85,6 +95,8 @@ pub struct ModelPricing {
     pub official_pricing_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_custom_override: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_tier: Option<ContextPricingTier>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -798,6 +810,14 @@ pub struct SessionBucket {
     pub session_count: u64,
     #[serde(rename = "totalSpentUSD")]
     pub total_spent_usd: f64,
+    #[serde(rename = "inputCostUSD", default)]
+    pub input_cost_usd: f64,
+    #[serde(rename = "cacheWriteCostUSD", default)]
+    pub cache_write_cost_usd: f64,
+    #[serde(rename = "cacheReadCostUSD", default)]
+    pub cache_read_cost_usd: f64,
+    #[serde(rename = "outputCostUSD", default)]
+    pub output_cost_usd: f64,
     pub total_input_tokens: u64,
     pub total_cache_write_tokens: u64,
     pub total_cache_read_tokens: u64,
@@ -827,6 +847,14 @@ pub struct RecordedTurn {
     pub cache_read_tokens: u64,
     pub output_tokens: u64,
     pub thinking_tokens: u64,
+    #[serde(rename = "inputCostUSD", default)]
+    pub input_cost_usd: f64,
+    #[serde(rename = "cacheWriteCostUSD", default)]
+    pub cache_write_cost_usd: f64,
+    #[serde(rename = "cacheReadCostUSD", default)]
+    pub cache_read_cost_usd: f64,
+    #[serde(rename = "outputCostUSD", default)]
+    pub output_cost_usd: f64,
     #[serde(rename = "costUSD")]
     pub cost_usd: f64,
     pub is_subagent: bool,
@@ -841,6 +869,14 @@ pub struct PendingTurnState {
     pub cache_read_tokens: u64,
     pub output_tokens: u64,
     pub thinking_tokens: u64,
+    #[serde(rename = "inputCostUSD", default)]
+    pub input_cost_usd: f64,
+    #[serde(rename = "cacheWriteCostUSD", default)]
+    pub cache_write_cost_usd: f64,
+    #[serde(rename = "cacheReadCostUSD", default)]
+    pub cache_read_cost_usd: f64,
+    #[serde(rename = "outputCostUSD", default)]
+    pub output_cost_usd: f64,
     #[serde(rename = "costUSD")]
     pub cost_usd: f64,
     pub subagent_step_count: u64,
@@ -857,6 +893,14 @@ pub struct PluginState {
     pub session_count: u64,
     #[serde(rename = "totalSpentUSD")]
     pub total_spent_usd: f64,
+    #[serde(rename = "totalInputCostUSD", default)]
+    pub total_input_cost_usd: f64,
+    #[serde(rename = "totalCacheWriteCostUSD", default)]
+    pub total_cache_write_cost_usd: f64,
+    #[serde(rename = "totalCacheReadCostUSD", default)]
+    pub total_cache_read_cost_usd: f64,
+    #[serde(rename = "totalOutputCostUSD", default)]
+    pub total_output_cost_usd: f64,
     pub total_input_tokens: u64,
     pub total_cache_write_tokens: u64,
     pub total_cache_read_tokens: u64,
@@ -882,7 +926,25 @@ pub struct PluginState {
 pub struct DailyBreakdownEntry {
     #[serde(rename = "totalSpentUSD")]
     pub total_spent_usd: f64,
+    #[serde(rename = "inputCostUSD", default)]
+    pub input_cost_usd: f64,
+    #[serde(rename = "cacheWriteCostUSD", default)]
+    pub cache_write_cost_usd: f64,
+    #[serde(rename = "cacheReadCostUSD", default)]
+    pub cache_read_cost_usd: f64,
+    #[serde(rename = "outputCostUSD", default)]
+    pub output_cost_usd: f64,
     pub total_tokens: u64,
+    #[serde(default)]
+    pub input_tokens: u64,
+    #[serde(default)]
+    pub cache_write_tokens: u64,
+    #[serde(default)]
+    pub cache_read_tokens: u64,
+    #[serde(default)]
+    pub output_tokens: u64,
+    #[serde(default)]
+    pub thinking_tokens: u64,
     pub turn_count: u64,
 }
 
@@ -892,6 +954,14 @@ pub struct DailyUsageRecord {
     pub date: String,
     #[serde(rename = "totalSpentUSD")]
     pub total_spent_usd: f64,
+    #[serde(rename = "inputCostUSD", default)]
+    pub input_cost_usd: f64,
+    #[serde(rename = "cacheWriteCostUSD", default)]
+    pub cache_write_cost_usd: f64,
+    #[serde(rename = "cacheReadCostUSD", default)]
+    pub cache_read_cost_usd: f64,
+    #[serde(rename = "outputCostUSD", default)]
+    pub output_cost_usd: f64,
     pub total_tokens: u64,
     pub input_tokens: u64,
     pub cache_write_tokens: u64,

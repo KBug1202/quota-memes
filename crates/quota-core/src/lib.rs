@@ -10,6 +10,7 @@ pub mod models;
 pub mod price_autofill;
 pub mod price_registry;
 pub mod pricing_math;
+pub mod recalculate;
 pub mod sound_bundles;
 pub mod storage;
 pub mod usage_quota;

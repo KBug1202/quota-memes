@@ -108,7 +108,12 @@ export function invokeStudioBridge<T = unknown>(
     });
 
     if (action !== 'pickCustomSound') {
-      const timeoutMs = action === 'refreshQuota' ? 20_000 : 10_000;
+      const timeoutMs =
+        action === 'refreshQuota'
+          ? 20_000
+          : action === 'syncPricesNow' || action === 'recalculateCosts'
+            ? 25_000
+            : 10_000;
       window.setTimeout(() => {
         if (pendingMap.has(id)) {
           pendingMap.delete(id);
@@ -233,6 +238,24 @@ async function fallbackBridgeCall<T>(
   if (action === 'getDailyHistory') {
     const empty: DailyHistoryFile = { version: 1, days: {} };
     return empty as T;
+  }
+  if (action === 'recalculateCosts') {
+    return {
+      summary: {
+        oldTotalSpentUSD: 0,
+        newTotalSpentUSD: 0,
+        oldDailyTotalUSD: 0,
+        newDailyTotalUSD: 0,
+        sessionsUpdated: 0,
+        cliPoolsUpdated: 0,
+        daysUpdated: 0,
+        turnsUpdated: 0,
+        syncedModelsCount: cloneSnapshotModels().length,
+        itemCountBefore: 0,
+        itemCountAfter: 0,
+        itemName: DEFAULT_ITEMS[0].name,
+      },
+    } as T;
   }
   if (action === 'syncOpenRouter') {
     const res: PricingSyncResult = {

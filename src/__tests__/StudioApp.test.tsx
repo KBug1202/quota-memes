@@ -38,7 +38,7 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('copy-ai-prompt-btn')).toBeInTheDocument();
     expect(screen.getByTestId('ai-prompt-textarea')).toBeInTheDocument();
 
-    // Open Sessions & Pricing tab -> verify Offline toggle, Per-CLI scope toggle, Pricing Source select & 4 manual price inputs
+    // Open Sessions & Pricing tab -> verify Offline toggle, Per-CLI scope toggle, Pricing Source select, 4 manual price inputs, conversion preview & recalculate button
     await user.click(screen.getByRole('tab', { name: /Sessions & Pricing/i }));
     expect(screen.getByTestId('toggle-offline-pricing')).toBeInTheDocument();
     expect(screen.getByTestId('sessions-scope-per-cli')).toBeInTheDocument();
@@ -48,14 +48,18 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('manual-price-cache-write')).toBeInTheDocument();
     expect(screen.getByTestId('manual-price-cache-read')).toBeInTheDocument();
     expect(screen.getByTestId('manual-price-out')).toBeInTheDocument();
+    expect(screen.getByTestId('open-official-pricing-link')).toBeInTheDocument();
+    expect(screen.getByTestId('model-conversion-preview')).toBeInTheDocument();
+    expect(screen.getByTestId('recalculate-costs-btn')).toBeInTheDocument();
 
-    // Open Daily tab -> verify GitHub-style Year heatmap, metric toggle, Period switcher & Per-CLI quota toggle
+    // Open Daily tab -> verify GitHub-style Year heatmap, metric toggle, Period switcher & recalculate button
     await user.click(screen.getByRole('tab', { name: /Daily/i }));
     expect(screen.getByTestId('daily-heatmap-panel')).toBeInTheDocument();
     expect(screen.getByTestId('daily-year-heatmap')).toBeInTheDocument();
     expect(screen.getByTestId('daily-metric-toggle')).toBeInTheDocument();
     expect(screen.getByTestId('daily-metric-cost')).toBeInTheDocument();
     expect(screen.getByTestId('daily-hero-card')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-recalculate-btn')).toBeInTheDocument();
     expect(screen.getByTestId('quota-scope-per-cli')).toBeInTheDocument();
     expect(screen.getByTestId('quota-scope-per-session')).toBeInTheDocument();
 
@@ -179,12 +183,17 @@ describe('StudioApp (Native Settings UI)', () => {
       });
     });
 
-    // Verify Hero Card & breakdown show real normalized USD cost, turn count, and Antigravity CLI
+    // Verify Hero Card, 4-column token cost strip & breakdown show real normalized USD cost, turn count, and Antigravity CLI
     const heroCard = screen.getByTestId('daily-hero-card');
     expect(heroCard).toHaveTextContent('$0.40');
     expect(heroCard).toHaveTextContent('9 lượt');
     expect(heroCard).toHaveTextContent('Antigravity CLI');
     expect(heroCard).toHaveTextContent('gemini-4-neon-xhigh');
+    expect(screen.getByTestId('daily-token-cost-strip')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-cost-card-input')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-cost-card-cache-read')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-cost-card-cache-write')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-cost-card-output')).toBeInTheDocument();
 
     // Switch metric to Cost / Item -> today's heatmap cell must have non-zero cost heat color
     await user.click(screen.getByTestId('daily-metric-cost'));

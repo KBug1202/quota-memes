@@ -336,13 +336,49 @@ fn main() {
                 }
 
                 "syncPricesNow" => {
+                    let recalculate = payload
+                        .get("recalculate")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
                     let bg_data_dir = ipc_data_dir.clone();
                     let bg_ctx = Arc::clone(&ipc_ctx);
                     let bg_proxy = ipc_proxy.clone();
                     let _ = thread::Builder::new()
                         .name("quota-studio-sync-prices".to_string())
                         .spawn(move || {
-                            let response = rpc::run_sync_prices_now(&bg_data_dir);
+                            let response = rpc::run_sync_prices_now(&bg_data_dir, recalculate, None);
+                            let new_mtime = rpc::file_mtime_ns(&bg_data_dir.join("config.json"));
+                            if let Ok(mut ctx) = bg_ctx.lock() {
+                                ctx.last_cfg_mtime = new_mtime;
+                            }
+                            let _ = bg_proxy.send_event(UserEvent::ResolveJs {
+                                id: req_id,
+                                response,
+                            });
+                        });
+                }
+
+                "recalculateCosts" => {
+                    let sync_first = payload
+                        .get("syncPrices")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let scan_transcripts = payload
+                        .get("scanTranscripts")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+                    let bg_data_dir = ipc_data_dir.clone();
+                    let bg_ctx = Arc::clone(&ipc_ctx);
+                    let bg_proxy = ipc_proxy.clone();
+                    let _ = thread::Builder::new()
+                        .name("quota-studio-recalculate".to_string())
+                        .spawn(move || {
+                            let response = rpc::run_recalculate_costs(
+                                &bg_data_dir,
+                                sync_first,
+                                scan_transcripts,
+                                None,
+                            );
                             let new_mtime = rpc::file_mtime_ns(&bg_data_dir.join("config.json"));
                             if let Ok(mut ctx) = bg_ctx.lock() {
                                 ctx.last_cfg_mtime = new_mtime;

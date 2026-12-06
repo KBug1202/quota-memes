@@ -32,11 +32,41 @@ describe('cliModelMapper', () => {
     expect(sonnet.matchedModelId).toBe('claude-sonnet-5.5');
   });
 
-  it('matches exact snapshot and OpenRouter IDs directly', () => {
+  it('matches exact snapshot, OpenRouter, and canonical dot/dash version IDs directly', () => {
     const exact = resolveCliModelPricing('anthropic/claude-sonnet-4', SNAPSHOT_MODELS);
     expect(exact.matchType).toBe('exact');
     expect(exact.matchedModelId).toBe('claude-sonnet-4');
     expect(exact.provenanceLabel).toBe('Snapshot Chuẩn');
+
+    const opus46 = resolveCliModelPricing('claude-opus-4-6', SNAPSHOT_MODELS);
+    expect(opus46.matchType).toBe('exact');
+    expect(opus46.matchedModelId).toBe('claude-opus-4.6');
+    expect(opus46.pricing.priceIn).toBe(5);
+    expect(opus46.pricing.priceOut).toBe(25);
+  });
+
+  it('strips dynamic date/thinking suffixes to match custom catalog models', () => {
+    const customCatalog = [
+      ...SNAPSHOT_MODELS,
+      {
+        id: 'acme-titan-3.5',
+        name: 'Acme Titan 3.5',
+        provider: 'OpenAI' as const,
+        openRouterId: 'openai/acme-titan-3.5',
+        priceIn: 4.0,
+        priceCacheWrite: 4.0,
+        priceCacheRead: 0.4,
+        priceOut: 16.0,
+        contextWindow: 500_000,
+        source: 'models-dev' as const,
+        updatedAt: '2026-12-07T00:00:00.000Z',
+        officialPricingUrl: 'https://openai.com/api/pricing/',
+      },
+    ];
+    const stripped = resolveCliModelPricing('acme-titan-3-5-20261201-high', customCatalog);
+    expect(stripped.matchType).toBe('family-mapped');
+    expect(stripped.matchedModelId).toBe('acme-titan-3.5');
+    expect(stripped.pricing.priceIn).toBe(4.0);
   });
 
   it('gives highest priority to manual custom overrides', () => {

@@ -199,6 +199,69 @@ describe('priceRegistry (4-Layer Price Trust)', () => {
     expect(discovered.source).toBe('models-dev');
   });
 
+  it('parses models.dev context_over_200k tiers and sanitizes stale non-Anthropic cache write rates', () => {
+    const base = cloneSnapshotModels().map((m) =>
+      m.id === 'gpt-5.4' ? { ...m, priceCacheWrite: 3.125 } : m,
+    );
+    const res = normalizeModelsDevModels(
+      {
+        openai: {
+          models: {
+            'gpt-5.4': {
+              name: 'GPT-5.4',
+              release_date: '2026-08-01',
+              cost: {
+                input: 2.5,
+                output: 15,
+                cache_read: 0.25,
+                context_over_200k: {
+                  input: 5,
+                  output: 22.5,
+                  cache_read: 0.5,
+                },
+              },
+              limit: { context: 1_050_000 },
+            },
+          },
+        },
+      },
+      base,
+      '2026-12-07T00:00:00.000Z',
+    );
+    const updated = res.models.find((m) => m.id === 'gpt-5.4')!;
+    expect(updated.priceCacheWrite).toBe(2.5);
+    expect(updated.contextTier).toBeDefined();
+    expect(updated.contextTier?.thresholdTokens).toBe(200_000);
+    expect(updated.contextTier?.priceIn).toBe(5);
+    expect(updated.contextTier?.priceOut).toBe(22.5);
+    expect(updated.contextTier?.priceCacheRead).toBe(0.5);
+  });
+
+  it('parses BerriAI/LiteLLM above_200k_tokens context tiers', () => {
+    const base = cloneSnapshotModels();
+    const ll = discoverLiteLLMModels(
+      {
+        'gpt-6.6-tiered': {
+          litellm_provider: 'openai',
+          input_cost_per_token: 0.000002,
+          output_cost_per_token: 0.000012,
+          cache_read_input_token_cost: 0.0000002,
+          input_cost_per_token_above_200k_tokens: 0.000004,
+          output_cost_per_token_above_200k_tokens: 0.000018,
+          cache_read_input_token_cost_above_200k_tokens: 0.0000004,
+          max_input_tokens: 1_000_000,
+        },
+      },
+      base,
+      '2026-12-07T00:00:00.000Z',
+    );
+    const discovered = ll.models.find((m) => m.id === 'gpt-6.6-tiered')!;
+    expect(discovered.contextTier?.thresholdTokens).toBe(200_000);
+    expect(discovered.contextTier?.priceIn).toBe(4);
+    expect(discovered.contextTier?.priceOut).toBe(18);
+    expect(discovered.contextTier?.priceCacheRead).toBe(0.4);
+  });
+
   it('parses BerriAI/LiteLLM JSON while filtering regional prefixes and supports auto fallback', async () => {
     const base = cloneSnapshotModels();
     const ll = discoverLiteLLMModels(

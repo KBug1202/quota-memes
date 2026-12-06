@@ -604,3 +604,59 @@ fn shared_per_cli_pool_and_daily_summary_and_heatmaps() {
     assert!(!env.cmd(&["daily-summary", "25:99"]).status.success());
     assert!(!env.cmd(&["quota-scope", "invalid"]).status.success());
 }
+
+#[test]
+fn recalculate_command_reprices_state_and_preserves_cursors() {
+    let env = TestEnv::new("recalculate");
+
+    // Seed one turn via Stop hook
+    let brain_dir = env.home.join("brain");
+    let conv_id = "recalc-conv-1";
+    let logs = brain_dir
+        .join(conv_id)
+        .join(".system_generated")
+        .join("logs");
+    fs::create_dir_all(&logs).unwrap();
+    let transcript = logs.join("transcript.jsonl");
+    fs::write(
+        &transcript,
+        concat!(
+            r#"{"step_index": 1, "source": "MODEL", "status": "DONE", "model": "claude-opus-4-6", "input_tokens": 100000, "cache_write_tokens": 50000, "cache_read_tokens": 500000, "output_tokens": 20000, "created_at": "2026-12-07T01:00:00Z"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+
+    let payload = serde_json::json!({
+        "hookEventName": "Stop",
+        "conversationId": conv_id,
+        "transcriptPath": transcript.to_string_lossy(),
+        "modelName": "claude-opus-4-6"
+    });
+    assert!(env.cmd_stdin(&["hook"], &payload.to_string()).status.success());
+
+    // Expected claude-opus-4.6 ($5 in, $6.25 cw, $0.5 cr, $25 out):
+    // 100k*$5 ($0.5) + 50k*$6.25 ($0.3125) + 500k*$0.5 ($0.25) + 20k*$25 ($0.5) = $1.5625
+    let before = env.status_json();
+    let before_spent = before["state"]["totalSpentUSD"].as_f64().unwrap();
+    assert!((before_spent - 1.5625).abs() < 1e-6, "got {before_spent}");
+
+    // Switch item to mi-hao-hao ($0.20) and run recalculate --no-transcripts --json
+    assert!(env.cmd(&["item", "mi-hao-hao"]).status.success());
+    let rec_out = env.cmd(&["recalculate", "--no-transcripts", "--json"]);
+    assert!(
+        rec_out.status.success(),
+        "recalculate failed: {}",
+        String::from_utf8_lossy(&rec_out.stderr)
+    );
+    let rec_json: Value = serde_json::from_slice(&rec_out.stdout).expect("valid recalculate JSON");
+    assert!(
+        (rec_json["summary"]["newTotalSpentUSD"].as_f64().unwrap() - 1.5625).abs() < 1e-6
+    );
+    assert_eq!(rec_json["summary"]["itemCountAfter"], 7); // floor(1.5625 / 0.20) = 7
+    assert_eq!(rec_json["state"]["cursors"][conv_id], serde_json::json!([1]));
+    assert!((rec_json["state"]["totalInputCostUSD"].as_f64().unwrap() - 0.5).abs() < 1e-6);
+    assert!((rec_json["state"]["totalCacheWriteCostUSD"].as_f64().unwrap() - 0.3125).abs() < 1e-6);
+    assert!((rec_json["state"]["totalCacheReadCostUSD"].as_f64().unwrap() - 0.25).abs() < 1e-6);
+    assert!((rec_json["state"]["totalOutputCostUSD"].as_f64().unwrap() - 0.5).abs() < 1e-6);
+}

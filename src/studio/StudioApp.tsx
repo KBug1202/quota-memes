@@ -6,6 +6,7 @@ import {
   CloudRain,
   Coins,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderOpen,
@@ -51,8 +52,9 @@ import {
   syncModelPrices,
 } from '../engine/priceRegistry';
 import { computeLiveItemMetrics } from '../engine/accumulator';
+import { resolveCliModelPricing } from '../engine/cliModelMapper';
 import { getTodayLocalDateKey, normalizeDailyHistory } from '../engine/dailyHistory';
-import { formatMoney } from '../engine/pricingMath';
+import { calculateCostReceipt, formatMoney } from '../engine/pricingMath';
 import { sharedSoundEngine } from '../engine/soundEngine';
 import {
   BUILTIN_SOUND_BUNDLE_IDS,
@@ -81,6 +83,7 @@ import type {
 } from '../types/models';
 import {
   invokeStudioBridge,
+  isNativeStudioBridgeAvailable,
   subscribeStudioExternalUpdate,
   type StudioBootstrapData,
 } from './bridge';
@@ -108,6 +111,7 @@ export function StudioApp() {
   const [selectedModelId, setSelectedModelId] = useState<string>('gemini-4-neon');
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [isSyncingPrices, setIsSyncingPrices] = useState(false);
+  const [isRecalculating, setIsRecalculating] = useState(false);
   const [isRefreshingDaily, setIsRefreshingDaily] = useState(false);
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
   const [overrideIn, setOverrideIn] = useState('');
@@ -433,6 +437,46 @@ export function StudioApp() {
     }
   }, [playUiClick, sessionState]);
 
+  const handleRecalculateCosts = useCallback(async () => {
+    if (!config) return;
+    setIsRecalculating(true);
+    try {
+      const res = await invokeStudioBridge<{
+        summary?: {
+          oldTotalSpentUSD?: number;
+          newTotalSpentUSD?: number;
+          daysUpdated?: number;
+        };
+        config?: PluginConfig;
+        state?: PluginState;
+        dailyHistory?: DailyHistoryFile;
+      }>('recalculateCosts', { syncPrices: false, scanTranscripts: true });
+
+      if (res?.config) {
+        setConfig(res.config);
+      }
+      if (res?.state) {
+        setSessionState(res.state);
+      }
+      if (res?.dailyHistory) {
+        dailyFetchSeqRef.current += 1;
+        setDailyHistory(normalizeDailyHistory(res.dailyHistory));
+      }
+      const oldUsd = res?.summary?.oldTotalSpentUSD ?? sessionState?.totalSpentUSD ?? 0;
+      const newUsd = res?.summary?.newTotalSpentUSD ?? res?.state?.totalSpentUSD ?? oldUsd;
+      const days = res?.summary?.daysUpdated ?? Object.keys(dailyHistory.days).length;
+      setSyncStatusMsg(
+        t.recalculatedMsg(
+          formatMoney(oldUsd, config.currency, config.vndRate),
+          formatMoney(newUsd, config.currency, config.vndRate),
+          days,
+        ),
+      );
+    } finally {
+      setIsRecalculating(false);
+    }
+  }, [config, dailyHistory.days, sessionState?.totalSpentUSD, t]);
+
   const handleSyncPrices = useCallback(async () => {
     if (!config) return;
     if (config.offlineManualPricing) {
@@ -442,6 +486,58 @@ export function StudioApp() {
     setIsSyncingPrices(true);
     setSyncStatusMsg(null);
     try {
+      if (isNativeStudioBridgeAvailable()) {
+        const rpcRes = await invokeStudioBridge<{
+          synced?: boolean;
+          result?: {
+            status?: string;
+            diffs?: unknown[];
+            addedModels?: unknown[];
+            sourceUsed?: string;
+            errorMessage?: string;
+          } | null;
+          config?: PluginConfig;
+          state?: PluginState;
+          dailyHistory?: DailyHistoryFile;
+        }>('syncPricesNow', { recalculate: true });
+
+        if (rpcRes?.config) {
+          setConfig(rpcRes.config);
+        }
+        if (rpcRes?.state) {
+          setSessionState(rpcRes.state);
+        }
+        if (rpcRes?.dailyHistory) {
+          dailyFetchSeqRef.current += 1;
+          setDailyHistory(normalizeDailyHistory(rpcRes.dailyHistory));
+        }
+
+        const r = rpcRes?.result;
+        if (!r || r.status === 'offline-fallback') {
+          setSyncStatusMsg(t.syncFallbackMsg);
+        } else if (r.status === 'locked') {
+          setSyncStatusMsg(
+            r.errorMessage === 'offline-manual-mode' ? t.syncOfflineModeMsg : t.syncLockedMsg,
+          );
+        } else {
+          const srcUsed = r.sourceUsed ?? 'models-dev';
+          const addedCount = Array.isArray(r.addedModels) ? r.addedModels.length : 0;
+          const diffCount = Array.isArray(r.diffs) ? r.diffs.length : 0;
+          const srcLabel =
+            srcUsed === 'models-dev'
+              ? 'models.dev'
+              : srcUsed === 'litellm-live'
+                ? 'LiteLLM GitHub'
+                : 'OpenRouter';
+          setSyncStatusMsg(
+            addedCount > 0 || diffCount > 0
+              ? t.syncDoneMultiMsg(srcLabel, addedCount, diffCount)
+              : `${t.syncDoneSameMsg} (${srcLabel})`,
+          );
+        }
+        return;
+      }
+
       const res = await syncModelPrices(config.pricingModels, {
         locked: config.pricingLocked,
         offlineOnly: config.offlineManualPricing,
@@ -510,10 +606,15 @@ export function StudioApp() {
     const nextModels = config.pricingModels.map((m) =>
       m.id === selectedModel.id ? updated : m,
     );
-    void persistConfig({ ...config, pricingModels: nextModels });
+    void persistConfig({ ...config, pricingModels: nextModels }).then(() => {
+      if (isNativeStudioBridgeAvailable()) {
+        void handleRecalculateCosts();
+      }
+    });
     setSyncStatusMsg(t.savedCustomPriceMsg(selectedModel.name));
   }, [
     config,
+    handleRecalculateCosts,
     overrideIn,
     overrideCacheWrite,
     overrideCacheRead,
@@ -530,9 +631,13 @@ export function StudioApp() {
       SNAPSHOT_MODELS,
       config.pricingModels,
     );
-    void persistConfig({ ...config, pricingModels: nextModels });
+    void persistConfig({ ...config, pricingModels: nextModels }).then(() => {
+      if (isNativeStudioBridgeAvailable()) {
+        void handleRecalculateCosts();
+      }
+    });
     setSyncStatusMsg(t.restoredPriceMsg(selectedModel.name));
-  }, [config, persistConfig, selectedModel.id, selectedModel.name, t]);
+  }, [config, handleRecalculateCosts, persistConfig, selectedModel.id, selectedModel.name, t]);
 
   const handleAddCustomModel = useCallback(() => {
     if (!config) return;
@@ -1692,6 +1797,42 @@ export function StudioApp() {
                       const isHidden =
                         s.sessionKey in (config.hiddenIcons ?? {}) ||
                         Boolean(s.windowAddress && s.windowAddress in (config.hiddenIcons ?? {}));
+                      const totalTok =
+                        s.totalInputTokens +
+                        (s.totalCacheWriteTokens ?? 0) +
+                        s.totalCacheReadTokens +
+                        s.totalOutputTokens +
+                        s.totalThinkingTokens;
+                      const hasStoredSplit =
+                        (s.inputCostUSD ?? 0) > 0 ||
+                        (s.cacheWriteCostUSD ?? 0) > 0 ||
+                        (s.cacheReadCostUSD ?? 0) > 0 ||
+                        (s.outputCostUSD ?? 0) > 0;
+                      const splitReceipt = hasStoredSplit
+                        ? {
+                            uncachedInputUSD: s.inputCostUSD ?? 0,
+                            cacheWriteUSD: s.cacheWriteCostUSD ?? 0,
+                            cacheReadUSD: s.cacheReadCostUSD ?? 0,
+                            outputAndThinkingUSD: s.outputCostUSD ?? 0,
+                          }
+                        : calculateCostReceipt(
+                            {
+                              uncachedInputTokens: s.totalInputTokens,
+                              cacheWriteTokens: s.totalCacheWriteTokens ?? 0,
+                              cacheReadTokens: s.totalCacheReadTokens,
+                              outputTokens: s.totalOutputTokens,
+                              thinkingTokens: s.totalThinkingTokens,
+                              agenticTurns: 1,
+                            },
+                            {
+                              ...resolveCliModelPricing(
+                                s.lastModel,
+                                config.pricingModels,
+                                config.modelOverrides,
+                              ).pricing,
+                              contextTier: undefined,
+                            },
+                          );
                       return (
                         <div
                           key={s.sessionKey}
@@ -1709,15 +1850,37 @@ export function StudioApp() {
                               ) : null}
                             </div>
                             <div className="truncate font-mono-num text-[11px] text-[var(--ink-muted)]">
-                              {s.lastModel} ·{' '}
-                              {formatCompactTokens(
-                                s.totalInputTokens +
-                                  s.totalCacheReadTokens +
-                                  s.totalOutputTokens +
-                                  s.totalThinkingTokens,
-                              )}{' '}
-                              tok
+                              {s.lastModel} · {formatCompactTokens(totalTok)} tok
                             </div>
+                            {totalTok > 0 ? (
+                              <div className="truncate font-mono-num text-[10px] font-bold text-[var(--ink-secondary)]">
+                                In {formatCompactTokens(s.totalInputTokens)} (
+                                {formatMoney(
+                                  splitReceipt.uncachedInputUSD,
+                                  config.currency,
+                                  config.vndRate,
+                                )}
+                                ) · Cache{' '}
+                                {formatCompactTokens(
+                                  s.totalCacheReadTokens + (s.totalCacheWriteTokens ?? 0),
+                                )}{' '}
+                                (
+                                {formatMoney(
+                                  splitReceipt.cacheReadUSD + splitReceipt.cacheWriteUSD,
+                                  config.currency,
+                                  config.vndRate,
+                                )}
+                                ) · Out{' '}
+                                {formatCompactTokens(s.totalOutputTokens + s.totalThinkingTokens)}{' '}
+                                (
+                                {formatMoney(
+                                  splitReceipt.outputAndThinkingUSD,
+                                  config.currency,
+                                  config.vndRate,
+                                )}
+                                )
+                              </div>
+                            ) : null}
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             <Badge variant="gold">
@@ -1934,17 +2097,114 @@ export function StudioApp() {
                   >
                     {config.pricingModels.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} ({m.provider}) · ${m.priceIn}/${m.priceOut}
+                        {m.name} ({m.provider}) · In ${m.priceIn} · Cache ${m.priceCacheRead} · Out ${m.priceOut}
                       </option>
                     ))}
                   </select>
+
+                  {/* Linked Official Source & Tiered Pricing Info Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] px-2.5 py-1.5 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="paper">
+                        <span className="font-mono-num text-[10px]">{selectedModel.source}</span>
+                      </Badge>
+                      <span className="font-mono-num font-bold text-[var(--ink-secondary)]">
+                        {formatCompactTokens(selectedModel.contextWindow)} ctx
+                      </span>
+                      {selectedModel.contextTier ? (
+                        <Badge variant="gold">
+                          <span className="font-mono-num text-[10px]">
+                            {t.contextTierLabel(
+                              Math.round(selectedModel.contextTier.thresholdTokens / 1000),
+                              selectedModel.contextTier.priceIn,
+                              selectedModel.contextTier.priceCacheRead,
+                              selectedModel.contextTier.priceOut,
+                            )}
+                          </span>
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {selectedModel.officialPricingUrl ? (
+                      <button
+                        type="button"
+                        data-testid="open-official-pricing-link"
+                        onClick={() =>
+                          void invokeStudioBridge('openExternalUrl', {
+                            url: selectedModel.officialPricingUrl,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 font-extrabold text-[var(--jade-ink)] underline decoration-1 underline-offset-2 hover:opacity-80"
+                      >
+                        <ExternalLink size={11} strokeWidth={2.3} />
+                        <span>{t.officialPricingLinkBtn}</span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {/* Live Token-to-Item Conversion Preview (Input vs Cache Write vs Cache Read vs Output) */}
+                  <div
+                    data-testid="model-conversion-preview"
+                    className="rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2 space-y-1.5"
+                  >
+                    <div className="text-[10px] font-extrabold text-[var(--ink-secondary)]">
+                      {t.conversionPerItemTitle(
+                        activeItemLabel,
+                        formatMoney(activeItem.priceUSD, config.currency, config.vndRate),
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {(
+                        [
+                          {
+                            label: t.dailyInputLabel,
+                            rate: selectedModel.priceIn,
+                            tone: 'text-[var(--ink-primary)]',
+                          },
+                          {
+                            label: t.dailyCacheReadLabel,
+                            rate: selectedModel.priceCacheRead,
+                            tone: 'text-[var(--jade-ink)]',
+                          },
+                          {
+                            label: t.dailyCacheWriteLabel,
+                            rate: selectedModel.priceCacheWrite,
+                            tone: 'text-[var(--ink-secondary)]',
+                          },
+                          {
+                            label: t.dailyOutputLabel,
+                            rate: selectedModel.priceOut,
+                            tone: 'text-[var(--gold-text)]',
+                          },
+                        ] as const
+                      ).map((col) => {
+                        const toksPerItem =
+                          col.rate > 0 ? (activeItem.priceUSD / col.rate) * 1_000_000 : 0;
+                        return (
+                          <div
+                            key={col.label}
+                            className="rounded-md border border-[var(--ink-hairline)] bg-[var(--paper-ivory)] px-2 py-1"
+                          >
+                            <div className="truncate text-[9px] font-extrabold text-[var(--ink-muted)]">
+                              {col.label}
+                            </div>
+                            <div className={`font-mono-num text-[11px] font-black ${col.tone}`}>
+                              {toksPerItem > 0 ? formatCompactTokens(toksPerItem) : '∞'}
+                            </div>
+                            <div className="font-mono-num text-[9px] font-bold text-[var(--ink-muted)]">
+                              ${col.rate}/1M
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-[11px] font-bold text-[var(--ink-secondary)]">
                       <span>{t.inputPer1M}</span>
                       <input
                         type="number"
-                        step="0.01"
+                        step="any"
                         min="0"
                         data-testid="manual-price-in"
                         value={overrideIn}
@@ -1956,7 +2216,7 @@ export function StudioApp() {
                       <span>{t.outputPer1M}</span>
                       <input
                         type="number"
-                        step="0.01"
+                        step="any"
                         min="0"
                         data-testid="manual-price-out"
                         value={overrideOut}
@@ -1968,7 +2228,7 @@ export function StudioApp() {
                       <span>{t.cacheWritePer1M}</span>
                       <input
                         type="number"
-                        step="0.01"
+                        step="any"
                         min="0"
                         data-testid="manual-price-cache-write"
                         value={overrideCacheWrite}
@@ -1980,7 +2240,7 @@ export function StudioApp() {
                       <span>{t.cacheReadPer1M}</span>
                       <input
                         type="number"
-                        step="0.01"
+                        step="any"
                         min="0"
                         data-testid="manual-price-cache-read"
                         value={overrideCacheRead}
@@ -1990,7 +2250,7 @@ export function StudioApp() {
                     </label>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant="jade"
                       size="sm"
@@ -1998,6 +2258,22 @@ export function StudioApp() {
                       className="flex-1"
                     >
                       {t.savePrice}
+                    </Button>
+                    <Button
+                      variant="gold"
+                      size="sm"
+                      onClick={() => void handleRecalculateCosts()}
+                      disabled={isRecalculating}
+                      icon={
+                        <RefreshCw
+                          size={12}
+                          strokeWidth={2.3}
+                          className={isRecalculating ? 'animate-spin' : ''}
+                        />
+                      }
+                      data-testid="recalculate-costs-btn"
+                    >
+                      {isRecalculating ? t.recalculatingBtn : t.recalculateBtn}
                     </Button>
                     <Button
                       variant="paper"
@@ -2049,6 +2325,8 @@ export function StudioApp() {
             onUpdateConfig={handlePatchConfig}
             onRefreshDaily={handleRefreshDaily}
             isRefreshingDaily={isRefreshingDaily}
+            onRecalculateDaily={handleRecalculateCosts}
+            isRecalculatingDaily={isRecalculating}
           />
         )}
 

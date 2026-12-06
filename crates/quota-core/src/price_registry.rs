@@ -4,8 +4,8 @@ use crate::data::{
 };
 use crate::ipc::{build_overlay_config_slice, send_overlay_event};
 use crate::models::{
-    ModelPricing, OverlayEvent, PriceDiff, PriceRates, PriceSource, PricingRegistryId,
-    PricingSyncResult, PricingSyncStatus, ProviderName,
+    ContextPricingTier, ModelPricing, OverlayEvent, PriceDiff, PriceRates, PriceSource,
+    PricingRegistryId, PricingSyncResult, PricingSyncStatus, ProviderName,
 };
 use crate::storage::{get_active_catalog_item, load_plugin_config, save_plugin_config};
 use chrono::{DateTime, Utc};
@@ -105,6 +105,147 @@ fn parse_direct_per_million(raw: Option<&Value>) -> Option<f64> {
         return None;
     }
     Some(round_decimals(numeric, 6))
+}
+
+fn default_cache_read_price(provider: ProviderName, price_in: f64) -> f64 {
+    let ratio = match provider {
+        ProviderName::OpenAI | ProviderName::Xai => 0.25,
+        _ => 0.1,
+    };
+    round_decimals(price_in * ratio, 4)
+}
+
+fn default_cache_write_price(provider: ProviderName, price_in: f64) -> f64 {
+    match provider {
+        ProviderName::Anthropic => round_decimals(price_in * 1.25, 4),
+        _ => price_in,
+    }
+}
+
+fn parse_models_dev_context_tier(
+    cost: Option<&Value>,
+    provider: ProviderName,
+    base_in: f64,
+    base_cw: f64,
+    base_cr: f64,
+) -> Option<ContextPricingTier> {
+    let cost_obj = cost?.as_object()?;
+
+    // 1. Prefer explicit `tiers` array entry with `tier.type == "context"`
+    if let Some(tiers) = cost_obj.get("tiers").and_then(|v| v.as_array()) {
+        for item in tiers {
+            let tier_type = item
+                .get("tier")
+                .and_then(|t| t.get("type"))
+                .and_then(|v| v.as_str());
+            let threshold = item
+                .get("tier")
+                .and_then(|t| t.get("size"))
+                .and_then(|v| v.as_f64())
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v.round() as u64);
+            if tier_type == Some("context") {
+                if let (Some(threshold_tokens), Some(t_in), Some(t_out)) = (
+                    threshold,
+                    parse_direct_per_million(item.get("input")),
+                    parse_direct_per_million(item.get("output")),
+                ) {
+                    let scale = if base_in > 0.0 { t_in / base_in } else { 1.0 };
+                    let t_cr = parse_direct_per_million(item.get("cache_read")).unwrap_or_else(|| {
+                        if base_cr > 0.0 {
+                            round_decimals(base_cr * scale, 4)
+                        } else {
+                            default_cache_read_price(provider, t_in)
+                        }
+                    });
+                    let t_cw = parse_direct_per_million(item.get("cache_write")).unwrap_or_else(|| {
+                        if base_cw > 0.0 {
+                            round_decimals(base_cw * scale, 4)
+                        } else {
+                            default_cache_write_price(provider, t_in)
+                        }
+                    });
+                    return Some(ContextPricingTier {
+                        threshold_tokens,
+                        price_in: t_in,
+                        price_cache_write: t_cw,
+                        price_cache_read: t_cr,
+                        price_out: t_out,
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Fallback: `context_over_200k`
+    if let Some(over) = cost_obj.get("context_over_200k") {
+        if let (Some(t_in), Some(t_out)) = (
+            parse_direct_per_million(over.get("input")),
+            parse_direct_per_million(over.get("output")),
+        ) {
+            let scale = if base_in > 0.0 { t_in / base_in } else { 1.0 };
+            let t_cr = parse_direct_per_million(over.get("cache_read")).unwrap_or_else(|| {
+                if base_cr > 0.0 {
+                    round_decimals(base_cr * scale, 4)
+                } else {
+                    default_cache_read_price(provider, t_in)
+                }
+            });
+            let t_cw = parse_direct_per_million(over.get("cache_write")).unwrap_or_else(|| {
+                if base_cw > 0.0 {
+                    round_decimals(base_cw * scale, 4)
+                } else {
+                    default_cache_write_price(provider, t_in)
+                }
+            });
+            return Some(ContextPricingTier {
+                threshold_tokens: 200_000,
+                price_in: t_in,
+                price_cache_write: t_cw,
+                price_cache_read: t_cr,
+                price_out: t_out,
+            });
+        }
+    }
+
+    None
+}
+
+fn parse_litellm_context_tier(
+    entry: &Value,
+    provider: ProviderName,
+    base_in: f64,
+    base_cw: f64,
+    base_cr: f64,
+) -> Option<ContextPricingTier> {
+    let t_in = parse_per_million_price(entry.get("input_cost_per_token_above_200k_tokens"))?;
+    let t_out = parse_per_million_price(entry.get("output_cost_per_token_above_200k_tokens"))?;
+    let scale = if base_in > 0.0 { t_in / base_in } else { 1.0 };
+    let t_cr =
+        parse_per_million_price(entry.get("cache_read_input_token_cost_above_200k_tokens"))
+            .unwrap_or_else(|| {
+                if base_cr > 0.0 {
+                    round_decimals(base_cr * scale, 4)
+                } else {
+                    default_cache_read_price(provider, t_in)
+                }
+            });
+    let t_cw =
+        parse_per_million_price(entry.get("cache_creation_input_token_cost_above_200k_tokens"))
+            .unwrap_or_else(|| {
+                if base_cw > 0.0 {
+                    round_decimals(base_cw * scale, 4)
+                } else {
+                    default_cache_write_price(provider, t_in)
+                }
+            });
+    Some(ContextPricingTier {
+        threshold_tokens: 200_000,
+        price_in: t_in,
+        price_cache_write: t_cw,
+        price_cache_read: t_cr,
+        price_out: t_out,
+    })
 }
 
 pub fn canonical_key(raw_id: &str) -> String {
@@ -239,10 +380,10 @@ pub fn discover_openrouter_models(
 
         let price_cache_read =
             parse_per_million_price(pricing.and_then(|p| p.get("input_cache_read")))
-                .unwrap_or_else(|| round_decimals(price_in * 0.1, 4));
+                .unwrap_or_else(|| default_cache_read_price(provider, price_in));
         let price_cache_write =
             parse_per_million_price(pricing.and_then(|p| p.get("input_cache_write")))
-                .unwrap_or(price_in);
+                .unwrap_or_else(|| default_cache_write_price(provider, price_in));
         let raw_name = raw
             .get("name")
             .and_then(|v| v.as_str())
@@ -276,6 +417,7 @@ pub fn discover_openrouter_models(
             updated_at: now_iso.to_string(),
             official_pricing_url: official_pricing_url(provider).to_string(),
             is_custom_override: None,
+            context_tier: None,
         };
         buckets.entry(provider).or_default().push((created, model));
     }
@@ -283,7 +425,7 @@ pub fn discover_openrouter_models(
     let mut added_models = Vec::new();
     for (_prov, mut rows) in buckets {
         rows.sort_by_key(|a| std::cmp::Reverse(a.0));
-        for (_, m) in rows.into_iter().take(6) {
+        for (_, m) in rows.into_iter().take(16) {
             if existing_keys.insert(m.id.clone()) {
                 added_models.push(m);
             }
@@ -351,10 +493,17 @@ pub fn normalize_models_dev_models(
 
             let price_cache_read =
                 parse_direct_per_million(cost.and_then(|c| c.get("cache_read")))
-                    .unwrap_or_else(|| round_decimals(price_in * 0.1, 4));
+                    .unwrap_or_else(|| default_cache_read_price(provider, price_in));
             let price_cache_write =
                 parse_direct_per_million(cost.and_then(|c| c.get("cache_write")))
-                    .unwrap_or(price_in);
+                    .unwrap_or_else(|| default_cache_write_price(provider, price_in));
+            let context_tier = parse_models_dev_context_tier(
+                cost,
+                provider,
+                price_in,
+                price_cache_write,
+                price_cache_read,
+            );
             let ctx = entry
                 .get("limit")
                 .and_then(|l| l.get("context"))
@@ -389,6 +538,7 @@ pub fn normalize_models_dev_models(
                 updated_at: now_iso.to_string(),
                 official_pricing_url: official_pricing_url(provider).to_string(),
                 is_custom_override: None,
+                context_tier,
             };
             discovered_by_provider
                 .entry(provider)
@@ -415,6 +565,23 @@ pub fn normalize_models_dev_models(
             let price_cache_read = parse_direct_per_million(cost.and_then(|c| c.get("cache_read")));
             let price_cache_write =
                 parse_direct_per_million(cost.and_then(|c| c.get("cache_write")));
+            let resolved_cache_read = price_cache_read.unwrap_or(base.price_cache_read);
+            let resolved_cache_write = match price_cache_write {
+                Some(cw) => cw,
+                None if base.provider != ProviderName::Anthropic
+                    && base.price_cache_write > price_in =>
+                {
+                    price_in
+                }
+                None => base.price_cache_write,
+            };
+            let parsed_tier = parse_models_dev_context_tier(
+                cost,
+                base.provider,
+                price_in,
+                resolved_cache_write,
+                resolved_cache_read,
+            );
             let ctx = entry
                 .get("limit")
                 .and_then(|l| l.get("context"))
@@ -426,9 +593,12 @@ pub fn normalize_models_dev_models(
             let mut next = base.clone();
             next.price_in = price_in;
             next.price_out = price_out;
-            next.price_cache_read = price_cache_read.unwrap_or(base.price_cache_read);
-            next.price_cache_write = price_cache_write.unwrap_or(base.price_cache_write);
+            next.price_cache_read = resolved_cache_read;
+            next.price_cache_write = resolved_cache_write;
             next.context_window = ctx;
+            if parsed_tier.is_some() {
+                next.context_tier = parsed_tier;
+            }
             next.source = PriceSource::ModelsDev;
             next.updated_at = now_iso.to_string();
             next
@@ -441,7 +611,7 @@ pub fn normalize_models_dev_models(
     if discover_new {
         for (_prov, mut rows) in discovered_by_provider {
             rows.sort_by(|a, b| b.0.cmp(&a.0));
-            for (_, m) in rows.into_iter().take(8) {
+            for (_, m) in rows.into_iter().take(20) {
                 if existing_keys.insert(m.id.clone()) {
                     added_models.push(m);
                 }
@@ -518,9 +688,16 @@ pub fn discover_litellm_models(
         }
 
         let price_cache_read = parse_per_million_price(val.get("cache_read_input_token_cost"))
-            .unwrap_or_else(|| round_decimals(price_in * 0.1, 4));
+            .unwrap_or_else(|| default_cache_read_price(provider, price_in));
         let price_cache_write = parse_per_million_price(val.get("cache_creation_input_token_cost"))
-            .unwrap_or(price_in);
+            .unwrap_or_else(|| default_cache_write_price(provider, price_in));
+        let context_tier = parse_litellm_context_tier(
+            val,
+            provider,
+            price_in,
+            price_cache_write,
+            price_cache_read,
+        );
         let ctx = val
             .get("max_input_tokens")
             .and_then(|v| v.as_f64())
@@ -528,7 +705,7 @@ pub fn discover_litellm_models(
             .map(|v| v.round() as u64)
             .unwrap_or(200_000);
 
-        if discovered.len() < 24 {
+        if discovered.len() < 48 {
             existing_keys.insert(canon.clone());
             discovered.push(ModelPricing {
                 id: canon,
@@ -544,6 +721,7 @@ pub fn discover_litellm_models(
                 updated_at: now_iso.to_string(),
                 official_pricing_url: official_pricing_url(provider).to_string(),
                 is_custom_override: None,
+                context_tier,
             });
         }
     }
@@ -565,6 +743,15 @@ pub fn discover_litellm_models(
                 parse_per_million_price(entry.get("cache_read_input_token_cost"));
             let price_cache_write =
                 parse_per_million_price(entry.get("cache_creation_input_token_cost"));
+            let resolved_cache_read = price_cache_read.unwrap_or(base.price_cache_read);
+            let resolved_cache_write = price_cache_write.unwrap_or(base.price_cache_write);
+            let parsed_tier = parse_litellm_context_tier(
+                entry,
+                base.provider,
+                price_in,
+                resolved_cache_write,
+                resolved_cache_read,
+            );
             let ctx = entry
                 .get("max_input_tokens")
                 .and_then(|v| v.as_f64())
@@ -575,9 +762,12 @@ pub fn discover_litellm_models(
             let mut next = base.clone();
             next.price_in = price_in;
             next.price_out = price_out;
-            next.price_cache_read = price_cache_read.unwrap_or(base.price_cache_read);
-            next.price_cache_write = price_cache_write.unwrap_or(base.price_cache_write);
+            next.price_cache_read = resolved_cache_read;
+            next.price_cache_write = resolved_cache_write;
             next.context_window = ctx;
+            if parsed_tier.is_some() {
+                next.context_tier = parsed_tier;
+            }
             next.source = PriceSource::LiteLlmLive;
             next.updated_at = now_iso.to_string();
             next
@@ -850,6 +1040,9 @@ pub fn sync_model_prices(
                             if let Some(matched) = candidate_models.iter().find(|c| c.id == m.id) {
                                 let mut next = m.clone();
                                 next.context_window = matched.context_window;
+                                if matched.context_tier.is_some() {
+                                    next.context_tier = matched.context_tier.clone();
+                                }
                                 next.source = source_used;
                                 next.updated_at = synced_at.clone();
                                 return next;

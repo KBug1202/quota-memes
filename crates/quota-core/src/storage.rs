@@ -4,8 +4,8 @@ use crate::data::{
 };
 use crate::models::{
     AudioSettings, CatalogItem, ComponentVisibilityConfig, CurrencyCode, LanguageCode,
-    ModelPricing, PluginConfig, PluginState, PriceSource, PricingRegistryId, QuotaScope,
-    RelativeAnchor, SessionBucket, ThemeMode, TrackedAppId, UiScale, DEFAULT_VND_RATE,
+    ModelPricing, PluginConfig, PluginState, PriceSource, PricingRegistryId, ProviderName,
+    QuotaScope, RelativeAnchor, SessionBucket, ThemeMode, TrackedAppId, UiScale, DEFAULT_VND_RATE,
 };
 use crate::sound_bundles::normalize_audio_bundles;
 use chrono::Utc;
@@ -229,6 +229,10 @@ pub fn create_default_plugin_state() -> PluginState {
         accumulated_usd: 0.0,
         session_count: 0,
         total_spent_usd: 0.0,
+        total_input_cost_usd: 0.0,
+        total_cache_write_cost_usd: 0.0,
+        total_cache_read_cost_usd: 0.0,
+        total_output_cost_usd: 0.0,
         total_input_tokens: 0,
         total_cache_write_tokens: 0,
         total_cache_read_tokens: 0,
@@ -303,7 +307,18 @@ pub fn load_plugin_config(data_dir: &Path) -> PluginConfig {
                     if existing.is_custom_override == Some(true)
                         || existing.source != PriceSource::LiteLlmSnapshot
                     {
-                        return (*existing).clone();
+                        let mut next = (*existing).clone();
+                        if next.is_custom_override != Some(true) {
+                            if next.context_tier.is_none() && def_model.context_tier.is_some() {
+                                next.context_tier = def_model.context_tier.clone();
+                            }
+                            if next.provider != ProviderName::Anthropic
+                                && next.price_cache_write > next.price_in
+                            {
+                                next.price_cache_write = next.price_in;
+                            }
+                        }
+                        return next;
                     }
                 }
                 def_model.clone()
@@ -435,6 +450,10 @@ pub fn get_or_create_session_bucket<'a>(
         accumulated_usd: 0.0,
         session_count: 0,
         total_spent_usd: 0.0,
+        input_cost_usd: 0.0,
+        cache_write_cost_usd: 0.0,
+        cache_read_cost_usd: 0.0,
+        output_cost_usd: 0.0,
         total_input_tokens: 0,
         total_cache_write_tokens: 0,
         total_cache_read_tokens: 0,
@@ -483,6 +502,10 @@ pub fn get_or_create_cli_pool(
         accumulated_usd: 0.0,
         session_count: 0,
         total_spent_usd: 0.0,
+        input_cost_usd: 0.0,
+        cache_write_cost_usd: 0.0,
+        cache_read_cost_usd: 0.0,
+        output_cost_usd: 0.0,
         total_input_tokens: 0,
         total_cache_write_tokens: 0,
         total_cache_read_tokens: 0,
@@ -540,6 +563,10 @@ pub fn reset_single_session_state(session_key: &str, data_dir: &Path) -> PluginS
         pool.accumulated_usd = 0.0;
         pool.session_count = 0;
         pool.total_spent_usd = 0.0;
+        pool.input_cost_usd = 0.0;
+        pool.cache_write_cost_usd = 0.0;
+        pool.cache_read_cost_usd = 0.0;
+        pool.output_cost_usd = 0.0;
         pool.total_input_tokens = 0;
         pool.total_cache_write_tokens = 0;
         pool.total_cache_read_tokens = 0;
@@ -551,6 +578,10 @@ pub fn reset_single_session_state(session_key: &str, data_dir: &Path) -> PluginS
         target.accumulated_usd = 0.0;
         target.session_count = 0;
         target.total_spent_usd = 0.0;
+        target.input_cost_usd = 0.0;
+        target.cache_write_cost_usd = 0.0;
+        target.cache_read_cost_usd = 0.0;
+        target.output_cost_usd = 0.0;
         target.total_input_tokens = 0;
         target.total_cache_write_tokens = 0;
         target.total_cache_read_tokens = 0;

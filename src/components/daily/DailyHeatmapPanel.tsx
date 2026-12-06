@@ -22,7 +22,8 @@ import type {
   QuotaScope,
 } from '../../engine/cliAdapters/types';
 import { computeLiveItemMetrics } from '../../engine/accumulator';
-import { formatMoney } from '../../engine/pricingMath';
+import { resolveCliModelPricing } from '../../engine/cliModelMapper';
+import { calculateCostReceipt, formatMoney } from '../../engine/pricingMath';
 import { getLocalizedItemName, type StudioStrings } from '../../i18n/translations';
 import type { CatalogItem, LanguageCode } from '../../types/models';
 import { getItemImagePath } from '../items/ItemSvgArt';
@@ -40,6 +41,8 @@ export interface DailyHeatmapPanelProps {
   onUpdateConfig: (patch: Partial<PluginConfig>) => void;
   onRefreshDaily?: () => Promise<void> | void;
   isRefreshingDaily?: boolean;
+  onRecalculateDaily?: () => Promise<void> | void;
+  isRecalculatingDaily?: boolean;
 }
 
 function pad2(n: number): string {
@@ -134,10 +137,12 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
   onUpdateConfig,
   onRefreshDaily,
   isRefreshingDaily = false,
+  onRecalculateDaily,
+  isRecalculatingDaily = false,
 }: DailyHeatmapPanelProps) {
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [period, setPeriod] = useState<HeatmapPeriod>('year');
-  const [metric, setMetric] = useState<HeatmapMetric>('tokens');
+  const [metric, setMetric] = useState<HeatmapMetric>('cost');
   const [anchorDate, setAnchorDate] = useState<string>(todayKey);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
@@ -298,6 +303,49 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
     );
   }, [focusedRecord]);
 
+  const focusedTokenCosts = useMemo(() => {
+    if (!focusedRecord) {
+      return { inputUSD: 0, cacheReadUSD: 0, cacheWriteUSD: 0, outputUSD: 0 };
+    }
+    const storedIn = focusedRecord.inputCostUSD ?? 0;
+    const storedCw = focusedRecord.cacheWriteCostUSD ?? 0;
+    const storedCr = focusedRecord.cacheReadCostUSD ?? 0;
+    const storedOut = focusedRecord.outputCostUSD ?? 0;
+    if (storedIn > 0 || storedCw > 0 || storedCr > 0 || storedOut > 0) {
+      return {
+        inputUSD: storedIn,
+        cacheWriteUSD: storedCw,
+        cacheReadUSD: storedCr,
+        outputUSD: storedOut,
+      };
+    }
+    // Fallback for legacy daily records without per-token-type cost fields
+    const primaryModelId = sortedModelEntries[0]?.[0] ?? 'gemini-4-neon';
+    const resolved = resolveCliModelPricing(
+      primaryModelId,
+      config.pricingModels,
+      config.modelOverrides,
+    );
+    const turns = Math.max(1, focusedRecord.turns || 1);
+    const receipt = calculateCostReceipt(
+      {
+        uncachedInputTokens: focusedRecord.inputTokens / turns,
+        cacheWriteTokens: (focusedRecord.cacheWriteTokens ?? 0) / turns,
+        cacheReadTokens: (focusedRecord.cacheReadTokens ?? 0) / turns,
+        outputTokens: (focusedRecord.outputTokens ?? 0) / turns,
+        thinkingTokens: (focusedRecord.thinkingTokens ?? 0) / turns,
+        agenticTurns: turns,
+      },
+      resolved.pricing,
+    );
+    return {
+      inputUSD: receipt.uncachedInputUSD * turns,
+      cacheWriteUSD: receipt.cacheWriteUSD * turns,
+      cacheReadUSD: receipt.cacheReadUSD * turns,
+      outputUSD: receipt.outputAndThinkingUSD * turns,
+    };
+  }, [config.modelOverrides, config.pricingModels, focusedRecord, sortedModelEntries]);
+
   const currentScope: QuotaScope = config.quotaScope ?? 'per-cli';
   const summaryHour = config.dailySummaryHour ?? 22;
   const summaryMinute = config.dailySummaryMinute ?? 0;
@@ -440,6 +488,26 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                 className="!px-2 !py-0.5 text-[11px]"
               >
                 {t.dailyRefreshNowBtn}
+              </Button>
+            ) : null}
+
+            {onRecalculateDaily ? (
+              <Button
+                variant="gold"
+                size="sm"
+                onClick={() => void onRecalculateDaily()}
+                disabled={isRecalculatingDaily}
+                icon={
+                  <Coins
+                    size={12}
+                    strokeWidth={2.3}
+                    className={isRecalculatingDaily ? 'animate-spin' : ''}
+                  />
+                }
+                data-testid="daily-recalculate-btn"
+                className="!px-2 !py-0.5 text-[11px]"
+              >
+                {isRecalculatingDaily ? t.recalculatingBtn : t.recalculateBtn}
               </Button>
             ) : null}
           </div>
@@ -696,38 +764,73 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
               </p>
             ) : (
               <div className="space-y-3">
-                {/* Input / Cache / Output token strip */}
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] px-2.5 py-1.5">
-                    <div className="text-[10px] font-extrabold text-[var(--ink-muted)]">
-                      {t.dailyInputLabel}
-                    </div>
-                    <div className="font-mono-num text-xs font-black text-[var(--ink-primary)]">
-                      {formatCompactTokens(focusedRecord.inputTokens)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] px-2.5 py-1.5">
-                    <div className="text-[10px] font-extrabold text-[var(--ink-muted)]">
-                      {t.dailyCacheLabel}
-                    </div>
-                    <div className="font-mono-num text-xs font-black text-[var(--jade-ink)]">
-                      {formatCompactTokens(
-                        (focusedRecord.cacheReadTokens ?? 0) +
-                          (focusedRecord.cacheWriteTokens ?? 0),
-                      )}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] px-2.5 py-1.5">
-                    <div className="text-[10px] font-extrabold text-[var(--ink-muted)]">
-                      {t.dailyOutputLabel}
-                    </div>
-                    <div className="font-mono-num text-xs font-black text-[var(--gold-text)]">
-                      {formatCompactTokens(
-                        (focusedRecord.outputTokens ?? 0) +
+                {/* 4-Category Token + Cost Breakdown Strip (Input / Cache Read / Cache Write / Output) */}
+                <div
+                  data-testid="daily-token-cost-strip"
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                >
+                  {(
+                    [
+                      {
+                        key: 'input',
+                        label: t.dailyInputLabel,
+                        tokens: focusedRecord.inputTokens,
+                        costUSD: focusedTokenCosts.inputUSD,
+                        tone: 'text-[var(--ink-primary)]',
+                      },
+                      {
+                        key: 'cache-read',
+                        label: t.dailyCacheReadLabel,
+                        tokens: focusedRecord.cacheReadTokens ?? 0,
+                        costUSD: focusedTokenCosts.cacheReadUSD,
+                        tone: 'text-[var(--jade-ink)]',
+                      },
+                      {
+                        key: 'cache-write',
+                        label: t.dailyCacheWriteLabel,
+                        tokens: focusedRecord.cacheWriteTokens ?? 0,
+                        costUSD: focusedTokenCosts.cacheWriteUSD,
+                        tone: 'text-[var(--ink-secondary)]',
+                      },
+                      {
+                        key: 'output',
+                        label: t.dailyOutputLabel,
+                        tokens:
+                          (focusedRecord.outputTokens ?? 0) +
                           (focusedRecord.thinkingTokens ?? 0),
-                      )}
-                    </div>
-                  </div>
+                        costUSD: focusedTokenCosts.outputUSD,
+                        tone: 'text-[var(--gold-text)]',
+                      },
+                    ] as const
+                  ).map((bucket) => {
+                    const totalSplit =
+                      focusedTokenCosts.inputUSD +
+                      focusedTokenCosts.cacheReadUSD +
+                      focusedTokenCosts.cacheWriteUSD +
+                      focusedTokenCosts.outputUSD;
+                    const sharePct =
+                      totalSplit > 0 ? Math.round((bucket.costUSD / totalSplit) * 100) : 0;
+                    return (
+                      <div
+                        key={bucket.key}
+                        data-testid={`daily-cost-card-${bucket.key}`}
+                        className="rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] px-2.5 py-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[10px] font-extrabold text-[var(--ink-muted)]">
+                          <span className="truncate">{bucket.label}</span>
+                          {sharePct > 0 ? (
+                            <span className="font-mono-num">{sharePct}%</span>
+                          ) : null}
+                        </div>
+                        <div className={`font-mono-num text-xs font-black ${bucket.tone}`}>
+                          {formatMoney(bucket.costUSD, config.currency, config.vndRate)}
+                        </div>
+                        <div className="font-mono-num text-[10px] font-bold text-[var(--ink-muted)]">
+                          {formatCompactTokens(bucket.tokens)} tok
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Per-CLI & Per-Model Breakdown Bars */}
@@ -778,6 +881,15 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                           : focusedRecord.totalTokens > 0
                             ? Math.min(100, (entry.totalTokens / focusedRecord.totalTokens) * 100)
                             : 0;
+                      const resolvedPricing = resolveCliModelPricing(
+                        modelId,
+                        config.pricingModels,
+                        config.modelOverrides,
+                      ).pricing;
+                      const hasPerModelTokens =
+                        entry.inputTokens > 0 ||
+                        entry.cacheReadTokens > 0 ||
+                        entry.outputTokens > 0;
                       return (
                         <div key={modelId} className="space-y-1">
                           <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -788,6 +900,24 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                               {formatMoney(entry.costUSD, config.currency, config.vndRate)} ·{' '}
                               {formatCompactTokens(entry.totalTokens)}
                             </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-1 font-mono-num text-[9px] font-bold text-[var(--ink-muted)]">
+                            <span>
+                              ${resolvedPricing.priceIn} / ${resolvedPricing.priceCacheRead} / $
+                              {resolvedPricing.priceOut} /1M
+                            </span>
+                            {hasPerModelTokens ? (
+                              <span>
+                                In {formatCompactTokens(entry.inputTokens)} · Cache{' '}
+                                {formatCompactTokens(
+                                  entry.cacheReadTokens + (entry.cacheWriteTokens ?? 0),
+                                )}{' '}
+                                · Out{' '}
+                                {formatCompactTokens(
+                                  entry.outputTokens + (entry.thinkingTokens ?? 0),
+                                )}
+                              </span>
+                            ) : null}
                           </div>
                           <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--paper-parchment)]">
                             <div

@@ -48,6 +48,7 @@ fn run() -> i32 {
         "lock" => commands::handle_lock(true),
         "unlock" => commands::handle_lock(false),
         "sync" => commands::handle_sync(rest),
+        "recalculate" | "reconvert" | "reprice" => commands::handle_recalculate(rest),
         "reset" => commands::handle_reset(rest),
         "overlay" => commands::handle_overlay(rest),
         "studio" => commands::handle_studio(),

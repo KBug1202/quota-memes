@@ -43,6 +43,133 @@ pub fn save_daily_history(history: &DailyHistoryFile, data_dir: &Path) -> std::i
     atomic_write_json(&data_dir.join("daily-history.json"), history)
 }
 
+fn safe_cost(v: f64) -> f64 {
+    if v.is_finite() && v > 0.0 {
+        v
+    } else {
+        0.0
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DailyDeltaRecord {
+    pub date: String,
+    pub app_id: String,
+    pub model: String,
+    pub input_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub output_tokens: u64,
+    pub thinking_tokens: u64,
+    pub input_cost_usd: f64,
+    pub cache_write_cost_usd: f64,
+    pub cache_read_cost_usd: f64,
+    pub output_cost_usd: f64,
+    pub total_cost_usd: f64,
+    pub turn_count: u64,
+}
+
+pub fn apply_daily_delta_record(history: &mut DailyHistoryFile, entry: &DailyDeltaRecord) {
+    let total_cost = safe_cost(entry.total_cost_usd);
+    let in_cost = safe_cost(entry.input_cost_usd);
+    let cw_cost = safe_cost(entry.cache_write_cost_usd);
+    let cr_cost = safe_cost(entry.cache_read_cost_usd);
+    let out_cost = safe_cost(entry.output_cost_usd);
+    let delta_tokens = entry.input_tokens
+        + entry.cache_write_tokens
+        + entry.cache_read_tokens
+        + entry.output_tokens
+        + entry.thinking_tokens;
+
+    if total_cost == 0.0 && delta_tokens == 0 && entry.turn_count == 0 {
+        return;
+    }
+
+    history.last_active_date = entry.date.clone();
+
+    let day = history
+        .days
+        .entry(entry.date.clone())
+        .or_insert_with(|| DailyUsageRecord {
+            date: entry.date.clone(),
+            ..Default::default()
+        });
+
+    day.total_spent_usd = round10(day.total_spent_usd + total_cost);
+    day.input_cost_usd = round10(day.input_cost_usd + in_cost);
+    day.cache_write_cost_usd = round10(day.cache_write_cost_usd + cw_cost);
+    day.cache_read_cost_usd = round10(day.cache_read_cost_usd + cr_cost);
+    day.output_cost_usd = round10(day.output_cost_usd + out_cost);
+    day.total_tokens += delta_tokens;
+    day.input_tokens += entry.input_tokens;
+    day.cache_write_tokens += entry.cache_write_tokens;
+    day.cache_read_tokens += entry.cache_read_tokens;
+    day.output_tokens += entry.output_tokens;
+    day.thinking_tokens += entry.thinking_tokens;
+    day.turn_count += entry.turn_count;
+
+    let app_key = if entry.app_id.trim().is_empty() {
+        "unknown"
+    } else {
+        entry.app_id.trim()
+    };
+    let app_entry = day.by_app.entry(app_key.to_string()).or_default();
+    app_entry.total_spent_usd = round10(app_entry.total_spent_usd + total_cost);
+    app_entry.input_cost_usd = round10(app_entry.input_cost_usd + in_cost);
+    app_entry.cache_write_cost_usd = round10(app_entry.cache_write_cost_usd + cw_cost);
+    app_entry.cache_read_cost_usd = round10(app_entry.cache_read_cost_usd + cr_cost);
+    app_entry.output_cost_usd = round10(app_entry.output_cost_usd + out_cost);
+    app_entry.total_tokens += delta_tokens;
+    app_entry.input_tokens += entry.input_tokens;
+    app_entry.cache_write_tokens += entry.cache_write_tokens;
+    app_entry.cache_read_tokens += entry.cache_read_tokens;
+    app_entry.output_tokens += entry.output_tokens;
+    app_entry.thinking_tokens += entry.thinking_tokens;
+    app_entry.turn_count += entry.turn_count;
+
+    let model_key = if entry.model.trim().is_empty() {
+        "unknown-model"
+    } else {
+        entry.model.trim()
+    };
+    let model_entry = day.by_model.entry(model_key.to_string()).or_default();
+    model_entry.total_spent_usd = round10(model_entry.total_spent_usd + total_cost);
+    model_entry.input_cost_usd = round10(model_entry.input_cost_usd + in_cost);
+    model_entry.cache_write_cost_usd = round10(model_entry.cache_write_cost_usd + cw_cost);
+    model_entry.cache_read_cost_usd = round10(model_entry.cache_read_cost_usd + cr_cost);
+    model_entry.output_cost_usd = round10(model_entry.output_cost_usd + out_cost);
+    model_entry.total_tokens += delta_tokens;
+    model_entry.input_tokens += entry.input_tokens;
+    model_entry.cache_write_tokens += entry.cache_write_tokens;
+    model_entry.cache_read_tokens += entry.cache_read_tokens;
+    model_entry.output_tokens += entry.output_tokens;
+    model_entry.thinking_tokens += entry.thinking_tokens;
+    model_entry.turn_count += entry.turn_count;
+}
+
+pub fn record_daily_deltas_batch(data_dir: &Path, entries: &[DailyDeltaRecord]) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut history = load_daily_history(data_dir);
+    let mut any = false;
+    for entry in entries {
+        let delta_tokens = entry.input_tokens
+            + entry.cache_write_tokens
+            + entry.cache_read_tokens
+            + entry.output_tokens
+            + entry.thinking_tokens;
+        if safe_cost(entry.total_cost_usd) == 0.0 && delta_tokens == 0 && entry.turn_count == 0 {
+            continue;
+        }
+        apply_daily_delta_record(&mut history, entry);
+        any = true;
+    }
+    if any {
+        let _ = save_daily_history(&history, data_dir);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn record_daily_delta(
     data_dir: &Path,
@@ -57,57 +184,25 @@ pub fn record_daily_delta(
     thinking: u64,
     turn_count: u64,
 ) {
-    let safe_cost = if cost_usd.is_finite() && cost_usd > 0.0 {
-        cost_usd
-    } else {
-        0.0
-    };
-    let delta_tokens = input + cache_write + cache_read + output + thinking;
-    if safe_cost == 0.0 && delta_tokens == 0 && turn_count == 0 {
-        return;
-    }
-
-    let mut history = load_daily_history(data_dir);
-    history.last_active_date = date.to_string();
-
-    let day = history
-        .days
-        .entry(date.to_string())
-        .or_insert_with(|| DailyUsageRecord {
+    record_daily_deltas_batch(
+        data_dir,
+        &[DailyDeltaRecord {
             date: date.to_string(),
-            ..Default::default()
-        });
-
-    day.total_spent_usd = round10(day.total_spent_usd + safe_cost);
-    day.total_tokens += delta_tokens;
-    day.input_tokens += input;
-    day.cache_write_tokens += cache_write;
-    day.cache_read_tokens += cache_read;
-    day.output_tokens += output;
-    day.thinking_tokens += thinking;
-    day.turn_count += turn_count;
-
-    let app_key = if app_id.trim().is_empty() {
-        "unknown"
-    } else {
-        app_id.trim()
-    };
-    let app_entry = day.by_app.entry(app_key.to_string()).or_default();
-    app_entry.total_spent_usd = round10(app_entry.total_spent_usd + safe_cost);
-    app_entry.total_tokens += delta_tokens;
-    app_entry.turn_count += turn_count;
-
-    let model_key = if model.trim().is_empty() {
-        "unknown-model"
-    } else {
-        model.trim()
-    };
-    let model_entry = day.by_model.entry(model_key.to_string()).or_default();
-    model_entry.total_spent_usd = round10(model_entry.total_spent_usd + safe_cost);
-    model_entry.total_tokens += delta_tokens;
-    model_entry.turn_count += turn_count;
-
-    let _ = save_daily_history(&history, data_dir);
+            app_id: app_id.to_string(),
+            model: model.to_string(),
+            input_tokens: input,
+            cache_write_tokens: cache_write,
+            cache_read_tokens: cache_read,
+            output_tokens: output,
+            thinking_tokens: thinking,
+            input_cost_usd: 0.0,
+            cache_write_cost_usd: 0.0,
+            cache_read_cost_usd: 0.0,
+            output_cost_usd: 0.0,
+            total_cost_usd: cost_usd,
+            turn_count,
+        }],
+    );
 }
 
 pub fn compute_daily_conversion(
@@ -150,6 +245,10 @@ pub fn ensure_daily_rollover(
         state.accumulated_usd = 0.0;
         state.session_count = 0;
         state.total_spent_usd = 0.0;
+        state.total_input_cost_usd = 0.0;
+        state.total_cache_write_cost_usd = 0.0;
+        state.total_cache_read_cost_usd = 0.0;
+        state.total_output_cost_usd = 0.0;
         state.total_input_tokens = 0;
         state.total_cache_write_tokens = 0;
         state.total_cache_read_tokens = 0;
@@ -283,6 +382,10 @@ pub fn aggregate_period(history: &DailyHistoryFile, prefix: &str) -> DailyUsageR
             continue;
         }
         agg.total_spent_usd = round10(agg.total_spent_usd + rec.total_spent_usd);
+        agg.input_cost_usd = round10(agg.input_cost_usd + rec.input_cost_usd);
+        agg.cache_write_cost_usd = round10(agg.cache_write_cost_usd + rec.cache_write_cost_usd);
+        agg.cache_read_cost_usd = round10(agg.cache_read_cost_usd + rec.cache_read_cost_usd);
+        agg.output_cost_usd = round10(agg.output_cost_usd + rec.output_cost_usd);
         agg.total_tokens += rec.total_tokens;
         agg.input_tokens += rec.input_tokens;
         agg.cache_write_tokens += rec.cache_write_tokens;
@@ -294,13 +397,35 @@ pub fn aggregate_period(history: &DailyHistoryFile, prefix: &str) -> DailyUsageR
         for (app, entry) in &rec.by_app {
             let dest = agg.by_app.entry(app.clone()).or_default();
             dest.total_spent_usd = round10(dest.total_spent_usd + entry.total_spent_usd);
+            dest.input_cost_usd = round10(dest.input_cost_usd + entry.input_cost_usd);
+            dest.cache_write_cost_usd =
+                round10(dest.cache_write_cost_usd + entry.cache_write_cost_usd);
+            dest.cache_read_cost_usd =
+                round10(dest.cache_read_cost_usd + entry.cache_read_cost_usd);
+            dest.output_cost_usd = round10(dest.output_cost_usd + entry.output_cost_usd);
             dest.total_tokens += entry.total_tokens;
+            dest.input_tokens += entry.input_tokens;
+            dest.cache_write_tokens += entry.cache_write_tokens;
+            dest.cache_read_tokens += entry.cache_read_tokens;
+            dest.output_tokens += entry.output_tokens;
+            dest.thinking_tokens += entry.thinking_tokens;
             dest.turn_count += entry.turn_count;
         }
         for (model, entry) in &rec.by_model {
             let dest = agg.by_model.entry(model.clone()).or_default();
             dest.total_spent_usd = round10(dest.total_spent_usd + entry.total_spent_usd);
+            dest.input_cost_usd = round10(dest.input_cost_usd + entry.input_cost_usd);
+            dest.cache_write_cost_usd =
+                round10(dest.cache_write_cost_usd + entry.cache_write_cost_usd);
+            dest.cache_read_cost_usd =
+                round10(dest.cache_read_cost_usd + entry.cache_read_cost_usd);
+            dest.output_cost_usd = round10(dest.output_cost_usd + entry.output_cost_usd);
             dest.total_tokens += entry.total_tokens;
+            dest.input_tokens += entry.input_tokens;
+            dest.cache_write_tokens += entry.cache_write_tokens;
+            dest.cache_read_tokens += entry.cache_read_tokens;
+            dest.output_tokens += entry.output_tokens;
+            dest.thinking_tokens += entry.thinking_tokens;
             dest.turn_count += entry.turn_count;
         }
     }

@@ -101,6 +101,10 @@ export type QuotaScope = 'per-cli' | 'per-session';
 export interface DailyBreakdownEntry {
   label?: string;
   costUSD: number;
+  inputCostUSD?: number;
+  cacheWriteCostUSD?: number;
+  cacheReadCostUSD?: number;
+  outputCostUSD?: number;
   totalTokens: number;
   inputTokens: number;
   cacheWriteTokens?: number;
@@ -113,6 +117,10 @@ export interface DailyBreakdownEntry {
 export interface DailyUsageRecord {
   date: string; // YYYY-MM-DD (local calendar date)
   totalCostUSD: number;
+  inputCostUSD?: number;
+  cacheWriteCostUSD?: number;
+  cacheReadCostUSD?: number;
+  outputCostUSD?: number;
   totalTokens: number;
   inputTokens: number;
   cacheWriteTokens: number;
@@ -177,6 +185,10 @@ export interface SessionBucket {
   accumulatedUSD: number;
   sessionCount: number;
   totalSpentUSD: number;
+  inputCostUSD?: number;
+  cacheWriteCostUSD?: number;
+  cacheReadCostUSD?: number;
+  outputCostUSD?: number;
   totalInputTokens: number;
   totalCacheWriteTokens: number;
   totalCacheReadTokens: number;
@@ -202,6 +214,10 @@ export interface RecordedCliTurn {
   cacheReadTokens: number;
   outputTokens: number;
   thinkingTokens: number;
+  inputCostUSD?: number;
+  cacheWriteCostUSD?: number;
+  cacheReadCostUSD?: number;
+  outputCostUSD?: number;
   costUSD: number;
   isSubagent: boolean;
 }
@@ -213,6 +229,10 @@ export interface PendingTurnAccumulator {
   cacheReadTokens: number;
   outputTokens: number;
   thinkingTokens: number;
+  inputCostUSD?: number;
+  cacheWriteCostUSD?: number;
+  cacheReadCostUSD?: number;
+  outputCostUSD?: number;
   costUSD: number;
   subagentStepCount: number;
   model: string;
@@ -224,6 +244,10 @@ export interface PluginState {
   accumulatedUSD: number;
   sessionCount: number;
   totalSpentUSD: number;
+  totalInputCostUSD?: number;
+  totalCacheWriteCostUSD?: number;
+  totalCacheReadCostUSD?: number;
+  totalOutputCostUSD?: number;
   totalInputTokens: number;
   totalCacheWriteTokens: number;
   totalCacheReadTokens: number;
