@@ -181,13 +181,15 @@ mod tests {
             .contains("custom-bundle-a"));
 
         // Verify resampled to mono 22050 Hz 16-bit PCM and capped at 6.0 seconds
-        let reader = hound::WavReader::open(&dest_a_stamp).expect("open imported wav");
-        let spec = reader.spec();
-        assert_eq!(spec.channels, 1);
-        assert_eq!(spec.sample_rate, SAMPLE_RATE);
-        assert_eq!(spec.bits_per_sample, 16);
-        assert_eq!(spec.sample_format, hound::SampleFormat::Int);
-        assert_eq!(reader.len(), SAMPLE_RATE * 6);
+        {
+            let reader = hound::WavReader::open(&dest_a_stamp).expect("open imported wav");
+            let spec = reader.spec();
+            assert_eq!(spec.channels, 1);
+            assert_eq!(spec.sample_rate, SAMPLE_RATE);
+            assert_eq!(spec.bits_per_sample, 16);
+            assert_eq!(spec.sample_format, hound::SampleFormat::Int);
+            assert_eq!(reader.len(), SAMPLE_RATE * 6);
+        }
 
         let (dest_a_ui, _) = import_custom_sound("ui", &src_wav, &tmp, "custom-bundle-a")
             .expect("import ui into bundle A");
