@@ -27,6 +27,7 @@ fn run() -> i32 {
         "apps" => commands::handle_apps(rest),
         "daily" => daily_cmd::handle_daily(rest),
         "quota-scope" => daily_cmd::handle_quota_scope(rest),
+        "rain-scope" => daily_cmd::handle_rain_scope(rest),
         "daily-reset" => daily_cmd::handle_daily_reset(rest),
         "daily-summary" => daily_cmd::handle_daily_summary(rest),
         "item" => commands::handle_item(rest),

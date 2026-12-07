@@ -1,5 +1,6 @@
 use crate::spawn::{sibling_binary_path, spawn_detached};
 use quota_core::accumulator::compute_live_item_metrics;
+use quota_core::i18n::item_name;
 use quota_core::ipc::{
     build_overlay_config_slice, get_ipc_endpoint, is_overlay_running, send_overlay_event,
     IpcEndpoint,
@@ -41,20 +42,36 @@ pub fn parse_on_off(val: Option<&str>) -> Option<bool> {
 pub fn notify_config_changed(data_dir: &Path) {
     let config = load_plugin_config(data_dir);
     let item = get_active_catalog_item(&config, data_dir);
+    let state = load_plugin_state(data_dir);
     let slice = build_overlay_config_slice(&config);
     if let Ok(slice_val) = serde_json::to_value(&slice) {
         let ev = OverlayEvent::ConfigUpdated {
             config: slice_val,
             item,
             custom_items: None,
-            state: None,
+            state: Some(state),
         };
         let _ = send_overlay_event(&ev, None, 150);
     }
 }
 
-fn on_off_vi(b: bool) -> &'static str {
-    if b { "Bật" } else { "Tắt" }
+fn on_off(lang: LanguageCode, b: bool) -> &'static str {
+    match lang {
+        LanguageCode::En => {
+            if b {
+                "On"
+            } else {
+                "Off"
+            }
+        }
+        LanguageCode::Vi => {
+            if b {
+                "Bật"
+            } else {
+                "Tắt"
+            }
+        }
+    }
 }
 
 pub fn print_help(lang: LanguageCode) {
@@ -66,7 +83,8 @@ pub fn print_help(lang: LanguageCode) {
             "  quota-meme status [--json] [--no-quota] [--refresh-quota]",
             "  quota-meme apps [--json]                       List tracked AI CLI/Desktop windows",
             "  quota-meme daily [today|yesterday|YYYY-MM-DD|month [YYYY-MM]|year [YYYY]] [--json]",
-            "  quota-meme quota-scope <per-cli | per-session> Switch unified per-CLI vs per-session quota",
+            "  quota-meme quota-scope <per-session | per-cli> Switch per-CLI-window vs pooled-per-CLI quota",
+            "  quota-meme rain-scope <cli-window | everywhere> Show falling items only in CLI window or on all screens",
             "  quota-meme daily-reset <on | off>              Auto-reset overlay counters at 00:00",
             "  quota-meme daily-summary <on | off | HH:MM>    Toggle or schedule end-of-day summary",
             "  quota-meme item [id | list]                    List or switch active conversion item",
@@ -102,7 +120,8 @@ pub fn print_help(lang: LanguageCode) {
             "  quota-meme status [--json] [--no-quota] [--refresh-quota]",
             "  quota-meme apps [--json]                       Liệt kê các cửa sổ AI CLI/Desktop đang mở",
             "  quota-meme daily [today|yesterday|YYYY-MM-DD|month [YYYY-MM]|year [YYYY]] [--json]",
-            "  quota-meme quota-scope <per-cli | per-session> Chọn phạm vi quota gộp theo CLI hay từng phiên",
+            "  quota-meme quota-scope <per-session | per-cli> Chọn tính riêng từng cửa sổ CLI hay gộp theo loại CLI",
+            "  quota-meme rain-scope <cli-window | everywhere> Chọn rơi vật phẩm chỉ trong cửa sổ CLI hay trên mọi màn hình",
             "  quota-meme daily-reset <on | off>              Tự động đặt lại overlay lúc 00:00 mỗi ngày",
             "  quota-meme daily-summary <on | off | HH:MM>    Bật / tắt hoặc hẹn giờ tổng kết cuối ngày",
             "  quota-meme item [id | list]                    Xem danh sách hoặc đổi vật phẩm quy đổi",
@@ -202,20 +221,36 @@ pub fn handle_status(args: &[String]) -> i32 {
 
     let pct = (fill_ratio * 100.0).round() as u32;
     let bar = render_progress_bar(fill_ratio, 12);
+    let is_en = config.language == LanguageCode::En;
+    let disp_item_name = item_name(config.language, &item.id, Some(&item.name));
     let quota_line = format_quota_summary_line(quota.as_ref());
     let quota_display = if quota_line.is_empty() {
-        "Chưa có dữ liệu agy usage"
+        if is_en {
+            "No agy usage data yet"
+        } else {
+            "Chưa có dữ liệu agy usage"
+        }
     } else {
         &quota_line
     };
     let session_count_active = state.sessions.len();
     let fall_label = if config.fall_distance_px > 0 {
-        format!("{}px (mờ giữa chừng)", config.fall_distance_px)
+        if is_en {
+            format!("{}px (mid-fade)", config.fall_distance_px)
+        } else {
+            format!("{}px (mờ giữa chừng)", config.fall_distance_px)
+        }
+    } else if is_en {
+        "Window bottom".to_string()
     } else {
         "Chạm đáy cửa sổ".to_string()
     };
     let audio_vol = if config.audio.muted {
-        "Tắt".to_string()
+        if is_en {
+            "Muted".to_string()
+        } else {
+            "Tắt".to_string()
+        }
     } else {
         format!(
             "{}% ({})",
@@ -224,15 +259,6 @@ pub fn handle_status(args: &[String]) -> i32 {
         )
     };
 
-    println!(
-        "◆ XƯỞNG QUOTA · {} ({})",
-        item.name,
-        format_money(item.price_usd, config.currency, config.vnd_rate)
-    );
-    println!(
-        "  Tổng hợp: {} {}% · +{} món · {} phiên độc lập",
-        bar, pct, count, session_count_active
-    );
     let has_split_costs = state.total_input_cost_usd > 0.0
         || state.total_cache_write_cost_usd > 0.0
         || state.total_cache_read_cost_usd > 0.0
@@ -253,43 +279,122 @@ pub fn handle_status(args: &[String]) -> i32 {
     } else {
         String::new()
     };
-    if has_split_costs {
+
+    if is_en {
         println!(
-            "  Chi phí:  {} · In {} ({}){} · CacheR {} ({}) · Out {} ({})",
-            format_money(state.total_spent_usd, config.currency, config.vnd_rate),
-            format_compact_tokens(state.total_input_tokens as f64),
-            format_money(state.total_input_cost_usd, config.currency, config.vnd_rate),
-            cw_part,
-            format_compact_tokens(state.total_cache_read_tokens as f64),
-            format_money(state.total_cache_read_cost_usd, config.currency, config.vnd_rate),
-            format_compact_tokens((state.total_output_tokens + state.total_thinking_tokens) as f64),
-            format_money(state.total_output_cost_usd, config.currency, config.vnd_rate),
+            "◆ QUOTA MEMES · {} ({})",
+            disp_item_name,
+            format_money(item.price_usd, config.currency, config.vnd_rate)
+        );
+        println!(
+            "  Summary:  {} {}% · +{} items · {} sessions",
+            bar, pct, count, session_count_active
+        );
+        if has_split_costs {
+            println!(
+                "  Cost:     {} · In {} ({}){} · CacheR {} ({}) · Out {} ({})",
+                format_money(state.total_spent_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(state.total_input_tokens as f64),
+                format_money(state.total_input_cost_usd, config.currency, config.vnd_rate),
+                cw_part,
+                format_compact_tokens(state.total_cache_read_tokens as f64),
+                format_money(state.total_cache_read_cost_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(
+                    (state.total_output_tokens + state.total_thinking_tokens) as f64
+                ),
+                format_money(state.total_output_cost_usd, config.currency, config.vnd_rate),
+            );
+        } else {
+            println!(
+                "  Cost:     {} · In {}{} · Cache {} · Out {}",
+                format_money(state.total_spent_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(state.total_input_tokens as f64),
+                cw_part,
+                format_compact_tokens(state.total_cache_read_tokens as f64),
+                format_compact_tokens(
+                    (state.total_output_tokens + state.total_thinking_tokens) as f64
+                ),
+            );
+        }
+        println!("  Quota:    {quota_display}");
+        let scope_str = match config.quota_scope {
+            QuotaScope::PerSession => "per-session",
+            QuotaScope::PerCli => "per-cli",
+        };
+        println!(
+            "  Display:  Overlay {} · Scope: {} · Rain: {} · Fall: {} · Badge: {} · CLI Card: {}",
+            if overlay_running { "Running" } else { "Stopped" },
+            scope_str,
+            config.rain_scope.as_str(),
+            fall_label,
+            on_off(config.language, config.show_count_badge),
+            on_off(config.language, config.inline_card_enabled),
+        );
+        println!(
+            "  Audio:    {} · UI:{} · Stamp:{} · Rain:{}",
+            audio_vol,
+            on_off(config.language, config.audio.enable_ui_tactile),
+            on_off(config.language, config.audio.enable_progress_and_stamp),
+            on_off(config.language, config.audio.enable_rain_bounce),
         );
     } else {
         println!(
-            "  Chi phí:  {} · In {}{} · Cache {} · Out {}",
-            format_money(state.total_spent_usd, config.currency, config.vnd_rate),
-            format_compact_tokens(state.total_input_tokens as f64),
-            cw_part,
-            format_compact_tokens(state.total_cache_read_tokens as f64),
-            format_compact_tokens((state.total_output_tokens + state.total_thinking_tokens) as f64),
+            "◆ XƯỞNG QUOTA · {} ({})",
+            disp_item_name,
+            format_money(item.price_usd, config.currency, config.vnd_rate)
+        );
+        println!(
+            "  Tổng hợp: {} {}% · +{} món · {} phiên độc lập",
+            bar, pct, count, session_count_active
+        );
+        if has_split_costs {
+            println!(
+                "  Chi phí:  {} · In {} ({}){} · CacheR {} ({}) · Out {} ({})",
+                format_money(state.total_spent_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(state.total_input_tokens as f64),
+                format_money(state.total_input_cost_usd, config.currency, config.vnd_rate),
+                cw_part,
+                format_compact_tokens(state.total_cache_read_tokens as f64),
+                format_money(state.total_cache_read_cost_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(
+                    (state.total_output_tokens + state.total_thinking_tokens) as f64
+                ),
+                format_money(state.total_output_cost_usd, config.currency, config.vnd_rate),
+            );
+        } else {
+            println!(
+                "  Chi phí:  {} · In {}{} · Cache {} · Out {}",
+                format_money(state.total_spent_usd, config.currency, config.vnd_rate),
+                format_compact_tokens(state.total_input_tokens as f64),
+                cw_part,
+                format_compact_tokens(state.total_cache_read_tokens as f64),
+                format_compact_tokens(
+                    (state.total_output_tokens + state.total_thinking_tokens) as f64
+                ),
+            );
+        }
+        println!("  Hạn mức:  {quota_display}");
+        let scope_str = match config.quota_scope {
+            QuotaScope::PerSession => "per-session",
+            QuotaScope::PerCli => "per-cli",
+        };
+        println!(
+            "  Hiển thị: Overlay {} · Phạm vi: {} · Đồ rơi: {} · Rơi: {} · Số đếm: {} · Thẻ chữ CLI: {}",
+            if overlay_running { "Đang chạy" } else { "Đã tắt" },
+            scope_str,
+            config.rain_scope.as_str(),
+            fall_label,
+            on_off(config.language, config.show_count_badge),
+            on_off(config.language, config.inline_card_enabled),
+        );
+        println!(
+            "  Âm thanh: {} · UI:{} · Chốt:{} · Mưa:{}",
+            audio_vol,
+            on_off(config.language, config.audio.enable_ui_tactile),
+            on_off(config.language, config.audio.enable_progress_and_stamp),
+            on_off(config.language, config.audio.enable_rain_bounce),
         );
     }
-    println!("  Hạn mức:  {quota_display}");
-    println!(
-        "  Hiển thị: Overlay {} · Rơi: {} · Số đếm: {} · Thẻ chữ CLI: {}",
-        if overlay_running { "Đang chạy" } else { "Đã tắt" },
-        fall_label,
-        on_off_vi(config.show_count_badge),
-        on_off_vi(config.inline_card_enabled),
-    );
-    println!(
-        "  Âm thanh: {} · UI:{} · Chốt:{} · Mưa:{}",
-        audio_vol,
-        on_off_vi(config.audio.enable_ui_tactile),
-        on_off_vi(config.audio.enable_progress_and_stamp),
-        on_off_vi(config.audio.enable_rain_bounce),
-    );
     if config.quota_scope == QuotaScope::PerCli && !state.cli_pools.is_empty() {
         let pools_summary: Vec<String> = state
             .cli_pools
@@ -339,10 +444,23 @@ pub fn handle_apps(args: &[String]) -> i32 {
         return 0;
     }
 
+    let is_en = config.language == LanguageCode::En;
+    let disp_item_name = item_name(config.language, &item.id, Some(&item.name));
+
     if windows.is_empty() {
-        println!("Không phát hiện cửa sổ AI CLI/Desktop nào đang mở trên Hyprland.");
+        if is_en {
+            println!("No open AI CLI/Desktop windows detected.");
+        } else if cfg!(target_os = "windows") {
+            println!("Không phát hiện cửa sổ AI CLI/Desktop nào đang mở.");
+        } else {
+            println!("Không phát hiện cửa sổ AI CLI/Desktop nào đang mở trên Hyprland.");
+        }
         if config.quota_scope == QuotaScope::PerCli && !state.cli_pools.is_empty() {
-            println!("CLI Pools (phạm vi gộp per-cli):");
+            if is_en {
+                println!("CLI Pools (per-cli unified scope):");
+            } else {
+                println!("CLI Pools (phạm vi gộp per-cli):");
+            }
             for (app_key, pool) in &state.cli_pools {
                 let m = compute_live_item_metrics(pool.total_spent_usd, item.price_usd);
                 let pct = (m.fill_ratio * 100.0).round() as u32;
@@ -351,7 +469,7 @@ pub fn handle_apps(args: &[String]) -> i32 {
                     app_key,
                     pct,
                     m.count,
-                    item.name,
+                    disp_item_name,
                     format_money(pool.total_spent_usd, config.currency, config.vnd_rate)
                 );
             }
@@ -359,21 +477,26 @@ pub fn handle_apps(args: &[String]) -> i32 {
         return 0;
     }
 
-    println!("Phát hiện {} cửa sổ AI đang mở:", windows.len());
+    if is_en {
+        println!("Detected {} open AI window(s):", windows.len());
+    } else {
+        println!("Phát hiện {} cửa sổ AI đang mở:", windows.len());
+    }
     for w in &windows {
         let app_str = w.app_id.map(|a| a.as_str()).unwrap_or("unknown");
         let bucket = if config.quota_scope == QuotaScope::PerCli {
-            state.cli_pools.get(app_str).or_else(|| {
-                state
-                    .window_to_session
-                    .get(&w.address)
-                    .and_then(|k| state.sessions.get(k))
-            })
+            state.cli_pools.get(app_str)
         } else {
             state
                 .window_to_session
                 .get(&w.address)
                 .and_then(|k| state.sessions.get(k))
+                .filter(|b| match w.app_id {
+                    Some(aid) => {
+                        b.app_id == quota_core::models::TrackedAppId::Unknown || b.app_id == aid
+                    }
+                    None => true,
+                })
         };
         let (pct, count) = match bucket {
             Some(b) if b.total_spent_usd > 0.0 => {
@@ -392,11 +515,15 @@ pub fn handle_apps(args: &[String]) -> i32 {
         };
         println!(
             "  - [{}] {} (ws:{} {}x{}) · {}% · +{} {}",
-            app_str, w.address, w.workspace_id, w.width, w.height, pct, count, item.name
+            app_str, w.address, w.workspace_id, w.width, w.height, pct, count, disp_item_name
         );
     }
     if config.quota_scope == QuotaScope::PerCli && !state.cli_pools.is_empty() {
-        println!("CLI Pools (phạm vi gộp per-cli):");
+        if is_en {
+            println!("CLI Pools (per-cli unified scope):");
+        } else {
+            println!("CLI Pools (phạm vi gộp per-cli):");
+        }
         for (app_key, pool) in &state.cli_pools {
             let m = compute_live_item_metrics(pool.total_spent_usd, item.price_usd);
             let pct = (m.fill_ratio * 100.0).round() as u32;
@@ -405,7 +532,7 @@ pub fn handle_apps(args: &[String]) -> i32 {
                 app_key,
                 pct,
                 m.count,
-                item.name,
+                disp_item_name,
                 format_money(pool.total_spent_usd, config.currency, config.vnd_rate)
             );
         }
@@ -419,6 +546,8 @@ pub fn handle_item(args: &[String]) -> i32 {
     let all = get_all_catalog_items(&data_dir);
     let target = args.first().map(String::as_str);
 
+    let is_en = config.language == LanguageCode::En;
+
     if target.is_none() || target == Some("list") {
         for it in &all {
             let marker = if it.id == config.selected_item_id {
@@ -427,7 +556,8 @@ pub fn handle_item(args: &[String]) -> i32 {
                 " "
             };
             let money = format_money(it.price_usd, config.currency, config.vnd_rate);
-            println!("{marker} {:<16} {} ({money})", it.id, it.name);
+            let disp_name = item_name(config.language, &it.id, Some(&it.name));
+            println!("{marker} {:<16} {} ({money})", it.id, disp_name);
         }
         return 0;
     }
@@ -435,24 +565,41 @@ pub fn handle_item(args: &[String]) -> i32 {
     let target_str = target.unwrap();
     let target_lower = target_str.to_lowercase();
     let found = all.iter().find(|it| {
-        it.id.to_lowercase() == target_lower || it.name.to_lowercase() == target_lower
+        it.id.to_lowercase() == target_lower
+            || it.name.to_lowercase() == target_lower
+            || item_name(LanguageCode::En, &it.id, Some(&it.name)).to_lowercase() == target_lower
     });
 
     let Some(found) = found else {
-        eprintln!(
-            "Không tìm thấy vật phẩm \"{target_str}\". Chạy \"quota-meme item list\" để xem danh sách."
-        );
+        if is_en {
+            eprintln!(
+                "Item \"{target_str}\" not found. Run \"quota-meme item list\" to see available items."
+            );
+        } else {
+            eprintln!(
+                "Không tìm thấy vật phẩm \"{target_str}\". Chạy \"quota-meme item list\" để xem danh sách."
+            );
+        }
         return 1;
     };
 
     config.selected_item_id = found.id.clone();
     let _ = save_plugin_config(&config, &data_dir);
     notify_config_changed(&data_dir);
-    println!(
-        "Đã chọn vật phẩm: {} ({})",
-        found.name,
-        format_money(found.price_usd, config.currency, config.vnd_rate)
-    );
+    let disp_name = item_name(config.language, &found.id, Some(&found.name));
+    if is_en {
+        println!(
+            "Selected item: {} ({})",
+            disp_name,
+            format_money(found.price_usd, config.currency, config.vnd_rate)
+        );
+    } else {
+        println!(
+            "Đã chọn vật phẩm: {} ({})",
+            disp_name,
+            format_money(found.price_usd, config.currency, config.vnd_rate)
+        );
+    }
     0
 }
 

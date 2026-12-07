@@ -1,8 +1,12 @@
 pub mod render;
 pub mod tray;
 
-use crate::physics::{plan_batches, spawn_particle, step_particles, RainParticle};
-use crate::state::{clamp_anchor, OverlayAction, OverlayDaemonState, PINNED_DESKTOP_ADDR};
+use crate::physics::{
+    plan_batches, spawn_particle, spawn_screen_particle, step_particles, RainParticle,
+};
+use crate::state::{
+    clamp_anchor, OverlayAction, OverlayDaemonState, RainTarget, PINNED_DESKTOP_ADDR,
+};
 use crate::win32::render::{
     present_pixmap_to_layered_window, render_icon_pixmap, render_rain_pixmap, WinSpriteCache,
 };
@@ -16,8 +20,11 @@ use quota_audio::FoleyAudioPlayer;
 use quota_core::data::default_items;
 use quota_core::i18n::{get_lang, item_name, tr};
 use quota_core::ipc::{get_ipc_endpoint, is_overlay_running, IpcServer};
-use quota_core::models::{CatalogItem, HyprlandWindowInfo, QuotaScope, RelativeAnchor};
+use quota_core::models::{
+    CatalogItem, HyprlandWindowInfo, QuotaScope, RainScope, RelativeAnchor, TrackedAppId,
+};
 use quota_core::price_registry::maybe_auto_sync_pricing;
+use quota_core::recalculate::{recalculate_all_costs, RecalculateOptions};
 use quota_core::storage::{get_data_dir, get_overlay_pid_path, resolve_plugin_root};
 use quota_core::window_matcher::scan_active_ai_windows;
 use std::cell::RefCell;
@@ -28,6 +35,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::core::{PCWSTR, w};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -36,13 +46,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostQuitMessage,
-    RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu, TranslateMessage,
-    MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SM_CXSCREEN, SM_CYSCREEN,
-    SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_COMMAND,
-    WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
-    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, KillTimer,
+    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu,
+    TranslateMessage, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+    SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -97,11 +107,35 @@ struct WinRainBurst {
     height: i32,
     origin_x: f64,
     origin_y: f64,
+    screen_wide: bool,
     item: CatalogItem,
     fall_distance_px: u32,
     queued_batches: Vec<(Instant, u32)>,
     particles: Vec<RainParticle>,
     last_ts: Instant,
+}
+
+fn focused_monitor_rect() -> (i32, i32, i32, i32) {
+    unsafe {
+        let fg = GetForegroundWindow();
+        let hmon = MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            let r = mi.rcMonitor;
+            return (
+                r.left,
+                r.top,
+                (r.right - r.left).max(120),
+                (r.bottom - r.top).max(120),
+            );
+        }
+        let sw = GetSystemMetrics(SM_CXSCREEN).max(120);
+        let sh = GetSystemMetrics(SM_CYSCREEN).max(120);
+        (0, 0, sw, sh)
+    }
 }
 
 struct WinDaemon {
@@ -341,48 +375,50 @@ impl WinDaemon {
         }
     }
 
-    fn spawn_rain(&mut self, address: Option<&str>, spawn_count: u32) {
-        if self.state.reduced_fx
+    fn visible_widgets(&self) -> Vec<(String, Option<TrackedAppId>)> {
+        self.icons
+            .iter()
+            .map(|(k, w)| (k.clone(), w.win_info.app_id))
+            .collect()
+    }
+
+    fn spawn_rain(&mut self, target: RainTarget, spawn_count: u32) {
+        if target == RainTarget::Skip
+            || self.state.reduced_fx
             || spawn_count == 0
             || !self.state.config.components.show_rain_effect
         {
             return;
         }
-        if let Some(addr) = address {
-            if self.state.is_window_hidden(addr) {
-                return;
-            }
-        }
 
-        let target_addr = address
-            .filter(|a| self.icons.contains_key(*a))
-            .map(|a| a.to_string())
-            .or_else(|| self.icons.keys().next().cloned());
-
-        let (rx, ry, rw, rh, ox, oy) = if let Some(ref addr) = target_addr {
-            if let Some(w) = self.icons.get_mut(addr) {
-                w.pulse_until = Some(Instant::now() + Duration::from_millis(350));
-                let (cx, cy) = w.icon_center_in_window();
-                let res = (
-                    w.win_info.x,
-                    w.win_info.y,
-                    w.win_info.width.max(120),
-                    w.win_info.height.max(120),
-                    cx,
-                    cy,
-                );
-                self.redraw_icon(addr);
-                res
-            } else {
-                return;
+        let (rx, ry, rw, rh, ox, oy, screen_wide) = match target {
+            RainTarget::Skip => return,
+            RainTarget::Window(ref addr) => {
+                if self.state.is_window_hidden(addr) {
+                    return;
+                }
+                if let Some(w) = self.icons.get_mut(addr) {
+                    w.pulse_until = Some(Instant::now() + Duration::from_millis(350));
+                    let (cx, cy) = w.icon_center_in_window();
+                    let res = (
+                        w.win_info.x,
+                        w.win_info.y,
+                        w.win_info.width.max(120),
+                        w.win_info.height.max(120),
+                        cx,
+                        cy,
+                        false,
+                    );
+                    self.redraw_icon(addr);
+                    res
+                } else {
+                    return;
+                }
             }
-        } else {
-            let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
-            let ww = (sw - 40).clamp(120, 560);
-            let wh = (sh - 40).clamp(120, 460);
-            let lx = ((sw - ww) / 2).max(20);
-            let ly = ((sh - wh) / 2).max(20);
-            (lx, ly, ww, wh, ww as f64 / 2.0, 48.0)
+            RainTarget::FocusedMonitor => {
+                let (mx, my, mw, mh) = focused_monitor_rect();
+                (mx, my, mw, mh, mw as f64 / 2.0, 36.0, true)
+            }
         };
 
         let hwnd = unsafe {
@@ -427,6 +463,7 @@ impl WinDaemon {
             height: rh,
             origin_x: ox,
             origin_y: oy,
+            screen_wide,
             item: self.state.item.clone(),
             fall_distance_px: self.state.config.fall_distance_px,
             queued_batches,
@@ -447,15 +484,26 @@ impl WinDaemon {
             let mut remaining = Vec::new();
             for (due, batch) in burst.queued_batches.drain(..) {
                 if now >= due {
-                    burst.particles.push(spawn_particle(
-                        burst.item.clone(),
-                        batch,
-                        burst.origin_x,
-                        burst.origin_y,
-                        burst.width as f64,
-                        burst.height as f64,
-                        burst.fall_distance_px,
-                    ));
+                    let p = if burst.screen_wide {
+                        spawn_screen_particle(
+                            burst.item.clone(),
+                            batch,
+                            burst.width as f64,
+                            burst.height as f64,
+                            burst.fall_distance_px,
+                        )
+                    } else {
+                        spawn_particle(
+                            burst.item.clone(),
+                            batch,
+                            burst.origin_x,
+                            burst.origin_y,
+                            burst.width as f64,
+                            burst.height as f64,
+                            burst.fall_distance_px,
+                        )
+                    };
+                    burst.particles.push(p);
                 } else {
                     remaining.push((due, batch));
                 }
@@ -546,14 +594,31 @@ impl WinDaemon {
                     }
                 } else if let Some(ref addr) = address {
                     self.redraw_icon(addr);
-                } else {
-                    self.redraw_all_icons();
                 }
-                if spawn_count > 0 {
-                    self.audio.play_stamp(&self.state.config.audio);
-                    self.spawn_rain(address.as_deref(), spawn_count);
-                } else {
-                    self.audio.play_progress(fill_ratio as f32, &self.state.config.audio);
+
+                let visible = self.visible_widgets();
+                let target = self.state.resolve_turn_delta_rain_target(
+                    address.as_deref(),
+                    app_id,
+                    &visible,
+                );
+                match target {
+                    RainTarget::Window(_) => {
+                        if spawn_count > 0 {
+                            self.audio.play_stamp(&self.state.config.audio);
+                            self.spawn_rain(target, spawn_count);
+                        } else {
+                            self.audio
+                                .play_progress(fill_ratio as f32, &self.state.config.audio);
+                        }
+                    }
+                    RainTarget::FocusedMonitor => {
+                        if spawn_count > 0 {
+                            self.audio.play_stamp(&self.state.config.audio);
+                            self.spawn_rain(target, spawn_count);
+                        }
+                    }
+                    RainTarget::Skip => {}
                 }
             }
             OverlayAction::TestRain {
@@ -561,8 +626,12 @@ impl WinDaemon {
                 spawn_count,
             } => {
                 self.sync_windows();
+                let visible = self.visible_widgets();
+                let target = self
+                    .state
+                    .resolve_test_rain_target(address.as_deref(), &visible);
                 self.audio.play_stamp(&self.state.config.audio);
-                self.spawn_rain(address.as_deref(), spawn_count);
+                self.spawn_rain(target, spawn_count);
             }
             OverlayAction::ShowDailySummary(summary) => {
                 show_daily_summary_balloon(
@@ -580,6 +649,7 @@ impl WinDaemon {
         let lang = get_lang(&self.state.config);
         let muted = self.state.config.audio.muted;
         let cur_fall = self.state.config.fall_distance_px;
+        let cur_rain_scope = self.state.config.rain_scope;
         let cur_item = self.state.item.id.clone();
         let cur_bundle = self
             .state
@@ -618,11 +688,14 @@ impl WinDaemon {
         const CMD_SAVE_ANCHOR: usize = 3005;
         const CMD_HIDE: usize = 3006;
         const CMD_QUIT: usize = 3007;
+        const CMD_RAIN_SCOPE_CLI: usize = 3008;
+        const CMD_RAIN_SCOPE_EVERYWHERE: usize = 3009;
         const CMD_FALL_BASE: usize = 3100;
         const CMD_BUNDLE_BASE: usize = 3200;
         const CMD_ITEM_BASE: usize = 3300;
         let fall_vals: [u32; 4] = [160, 300, 500, 0];
 
+        let comps = self.state.config.components.clone();
         let cmd_id = unsafe {
             let Ok(hmenu) = CreatePopupMenu() else {
                 return;
@@ -633,67 +706,108 @@ impl WinDaemon {
                 CMD_STUDIO,
                 PCWSTR(to_wide(tr(lang, "open_studio")).as_ptr()),
             );
-            let _ = AppendMenuW(
-                hmenu,
-                MF_STRING,
-                CMD_MUTE,
-                PCWSTR(to_wide(if muted { tr(lang, "unmute") } else { tr(lang, "mute") }).as_ptr()),
-            );
 
-            if let Ok(sub_bundles) = CreatePopupMenu() {
-                for (i, (bid, blbl)) in bundle_ids.iter().enumerate() {
+            if comps.show_quick_popup_audio {
+                let _ = AppendMenuW(
+                    hmenu,
+                    MF_STRING,
+                    CMD_MUTE,
+                    PCWSTR(
+                        to_wide(if muted { tr(lang, "unmute") } else { tr(lang, "mute") })
+                            .as_ptr(),
+                    ),
+                );
+
+                if let Ok(sub_bundles) = CreatePopupMenu() {
+                    for (i, (bid, blbl)) in bundle_ids.iter().enumerate() {
+                        let _ = AppendMenuW(
+                            sub_bundles,
+                            MF_STRING | if *bid == cur_bundle { MF_CHECKED } else { MF_UNCHECKED },
+                            CMD_BUNDLE_BASE + i,
+                            PCWSTR(to_wide(blbl).as_ptr()),
+                        );
+                    }
                     let _ = AppendMenuW(
-                        sub_bundles,
-                        MF_STRING | if *bid == cur_bundle { MF_CHECKED } else { MF_UNCHECKED },
-                        CMD_BUNDLE_BASE + i,
-                        PCWSTR(to_wide(blbl).as_ptr()),
+                        hmenu,
+                        MF_POPUP,
+                        sub_bundles.0 as usize,
+                        PCWSTR(to_wide(tr(lang, "volume")).as_ptr()),
                     );
                 }
+            }
+
+            if comps.show_quick_popup_fall {
+                if let Ok(sub_fall) = CreatePopupMenu() {
+                    for (i, &fv) in fall_vals.iter().enumerate() {
+                        let lbl = if fv == 0 {
+                            tr(lang, "fall_bottom").to_string()
+                        } else {
+                            format!("{fv}px")
+                        };
+                        let _ = AppendMenuW(
+                            sub_fall,
+                            MF_STRING | if fv == cur_fall { MF_CHECKED } else { MF_UNCHECKED },
+                            CMD_FALL_BASE + i,
+                            PCWSTR(to_wide(&lbl).as_ptr()),
+                        );
+                    }
+                    let _ = AppendMenuW(
+                        hmenu,
+                        MF_POPUP,
+                        sub_fall.0 as usize,
+                        PCWSTR(to_wide(tr(lang, "fall_height")).as_ptr()),
+                    );
+                }
+            }
+
+            if let Ok(sub_rain) = CreatePopupMenu() {
+                let _ = AppendMenuW(
+                    sub_rain,
+                    MF_STRING
+                        | if cur_rain_scope == RainScope::CliWindow {
+                            MF_CHECKED
+                        } else {
+                            MF_UNCHECKED
+                        },
+                    CMD_RAIN_SCOPE_CLI,
+                    PCWSTR(to_wide(tr(lang, "rain_scope_cli")).as_ptr()),
+                );
+                let _ = AppendMenuW(
+                    sub_rain,
+                    MF_STRING
+                        | if cur_rain_scope == RainScope::Everywhere {
+                            MF_CHECKED
+                        } else {
+                            MF_UNCHECKED
+                        },
+                    CMD_RAIN_SCOPE_EVERYWHERE,
+                    PCWSTR(to_wide(tr(lang, "rain_scope_everywhere")).as_ptr()),
+                );
                 let _ = AppendMenuW(
                     hmenu,
                     MF_POPUP,
-                    sub_bundles.0 as usize,
-                    PCWSTR(to_wide(tr(lang, "volume")).as_ptr()),
+                    sub_rain.0 as usize,
+                    PCWSTR(to_wide(tr(lang, "rain_scope")).as_ptr()),
                 );
             }
 
-            if let Ok(sub_fall) = CreatePopupMenu() {
-                for (i, &fv) in fall_vals.iter().enumerate() {
-                    let lbl = if fv == 0 {
-                        tr(lang, "fall_bottom").to_string()
-                    } else {
-                        format!("{fv}px")
-                    };
+            if comps.show_quick_popup_items {
+                if let Ok(sub_items) = CreatePopupMenu() {
+                    for (i, (iid, ilbl)) in item_ids.iter().enumerate() {
+                        let _ = AppendMenuW(
+                            sub_items,
+                            MF_STRING | if *iid == cur_item { MF_CHECKED } else { MF_UNCHECKED },
+                            CMD_ITEM_BASE + i,
+                            PCWSTR(to_wide(ilbl).as_ptr()),
+                        );
+                    }
                     let _ = AppendMenuW(
-                        sub_fall,
-                        MF_STRING | if fv == cur_fall { MF_CHECKED } else { MF_UNCHECKED },
-                        CMD_FALL_BASE + i,
-                        PCWSTR(to_wide(&lbl).as_ptr()),
+                        hmenu,
+                        MF_POPUP,
+                        sub_items.0 as usize,
+                        PCWSTR(to_wide(tr(lang, "pick_item")).as_ptr()),
                     );
                 }
-                let _ = AppendMenuW(
-                    hmenu,
-                    MF_POPUP,
-                    sub_fall.0 as usize,
-                    PCWSTR(to_wide(tr(lang, "fall_height")).as_ptr()),
-                );
-            }
-
-            if let Ok(sub_items) = CreatePopupMenu() {
-                for (i, (iid, ilbl)) in item_ids.iter().enumerate() {
-                    let _ = AppendMenuW(
-                        sub_items,
-                        MF_STRING | if *iid == cur_item { MF_CHECKED } else { MF_UNCHECKED },
-                        CMD_ITEM_BASE + i,
-                        PCWSTR(to_wide(ilbl).as_ptr()),
-                    );
-                }
-                let _ = AppendMenuW(
-                    hmenu,
-                    MF_POPUP,
-                    sub_items.0 as usize,
-                    PCWSTR(to_wide(tr(lang, "pick_item")).as_ptr()),
-                );
             }
 
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -754,7 +868,13 @@ impl WinDaemon {
             }
             CMD_SPAM => {
                 self.audio.play_stamp(&self.state.config.audio);
-                self.spawn_rain(Some(addr), 1);
+                self.spawn_rain(RainTarget::Window(addr.to_string()), 1);
+            }
+            CMD_RAIN_SCOPE_CLI => {
+                self.state.set_rain_scope(RainScope::CliWindow);
+            }
+            CMD_RAIN_SCOPE_EVERYWHERE => {
+                self.state.set_rain_scope(RainScope::Everywhere);
             }
             CMD_RESET => {
                 let app_id = self.icons.get(addr).and_then(|w| w.win_info.app_id);
@@ -856,6 +976,28 @@ unsafe extern "system" fn controller_wnd_proc(
                             let act = d.state.apply_ipc_event(&ev);
                             d.dispatch_action(act);
                         }
+                        let has_hovered = d.icons.values().any(|w| w.hovered && !w.dragging);
+                        if has_hovered {
+                            let mut pt = POINT::default();
+                            if GetCursorPos(&mut pt).is_ok() {
+                                let mut to_redraw = Vec::new();
+                                for (addr, w) in d.icons.iter_mut() {
+                                    if w.hovered && !w.dragging {
+                                        let inside = pt.x >= w.pos_x
+                                            && pt.x < w.pos_x + w.win_size
+                                            && pt.y >= w.pos_y
+                                            && pt.y < w.pos_y + w.win_size;
+                                        if !inside {
+                                            w.hovered = false;
+                                            to_redraw.push(addr.clone());
+                                        }
+                                    }
+                                }
+                                for addr in to_redraw {
+                                    d.redraw_icon(&addr);
+                                }
+                            }
+                        }
                     }
                     TIMER_SYNC => {
                         d.sync_windows();
@@ -910,13 +1052,20 @@ unsafe extern "system" fn controller_wnd_proc(
                 match cmd {
                     CMD_TRAY_OPEN_STUDIO => d.launch_studio(),
                     CMD_TRAY_TEST_RAIN => {
+                        let visible = d.visible_widgets();
+                        let target = d.state.resolve_test_rain_target(None, &visible);
                         d.audio.play_stamp(&d.state.config.audio);
-                        d.spawn_rain(None, 3);
+                        d.spawn_rain(target, 3);
                     }
                     CMD_TRAY_SYNC_PRICES => {
                         let data_dir = d.state.data_dir.clone();
                         std::thread::spawn(move || {
-                            let _ = maybe_auto_sync_pricing(&data_dir, true);
+                            if maybe_auto_sync_pricing(&data_dir, true).is_some() {
+                                let _ = recalculate_all_costs(
+                                    &data_dir,
+                                    &RecalculateOptions::default(),
+                                );
+                            }
                         });
                     }
                     CMD_TRAY_TOGGLE_MUTE => {

@@ -6,7 +6,7 @@ use quota_core::daily::{
 };
 use quota_core::models::{
     CatalogItem, CurrencyCode, DailyBreakdownEntry, DailyConversionMetrics, DailyHistoryFile,
-    DailyUsageRecord, LanguageCode, QuotaScope,
+    DailyUsageRecord, LanguageCode, QuotaScope, RainScope,
 };
 use quota_core::pricing_math::{format_compact_tokens, format_money};
 use quota_core::storage::{
@@ -277,6 +277,8 @@ pub fn handle_daily(args: &[String]) -> i32 {
     }
 
     let is_en = config.language == LanguageCode::En;
+    let localized_item_name =
+        quota_core::i18n::item_name(config.language, &item.id, Some(&item.name));
     let cost_str = format_money(record.total_spent_usd, config.currency, config.vnd_rate);
     let out_and_think = record.output_tokens + record.thinking_tokens;
     let has_split_costs = record.input_cost_usd > 0.0
@@ -304,7 +306,7 @@ pub fn handle_daily(args: &[String]) -> i32 {
         println!("◆ DAILY SUMMARY · {period}");
         println!(
             "  Converted: {:.2} {} (+{} items)",
-            conversion.exact_units, item.name, conversion.whole_count
+            conversion.exact_units, localized_item_name, conversion.whole_count
         );
         if has_split_costs {
             println!(
@@ -336,7 +338,7 @@ pub fn handle_daily(args: &[String]) -> i32 {
         println!("◆ TỔNG KẾT QUOTA · {period}");
         println!(
             "  Quy đổi:  {:.2} {} (+{} món)",
-            conversion.exact_units, item.name, conversion.whole_count
+            conversion.exact_units, localized_item_name, conversion.whole_count
         );
         if has_split_costs {
             println!(
@@ -435,6 +437,42 @@ pub fn handle_quota_scope(args: &[String]) -> i32 {
         println!("Set quotaScope = {raw}.");
     } else {
         println!("Đã đặt phạm vi quota: {raw}.");
+    }
+    0
+}
+
+pub fn handle_rain_scope(args: &[String]) -> i32 {
+    let data_dir = get_data_dir();
+    let mut cfg = load_plugin_config(&data_dir);
+    let Some(raw_arg) = args.first() else {
+        let cur = cfg.rain_scope.as_str();
+        if cfg.language == LanguageCode::En {
+            println!("Current rainScope = {cur} (cli-window | everywhere).");
+        } else {
+            println!("Phạm vi đồ rơi hiện tại: {cur} (cli-window | everywhere).");
+        }
+        return 0;
+    };
+
+    let raw = raw_arg.trim().to_lowercase();
+    let scope = match raw.as_str() {
+        "cli-window" | "cli" | "window" | "local" => RainScope::CliWindow,
+        "everywhere" | "all" | "global" | "screen" => RainScope::Everywhere,
+        _ => {
+            eprintln!("Usage: quota-meme rain-scope <cli-window|everywhere>");
+            return 1;
+        }
+    };
+
+    cfg.rain_scope = scope;
+    let _ = save_plugin_config(&cfg, &data_dir);
+    notify_config_changed(&data_dir);
+
+    let canonical = scope.as_str();
+    if cfg.language == LanguageCode::En {
+        println!("Set rainScope = {canonical}.");
+    } else {
+        println!("Đã đặt phạm vi đồ rơi: {canonical}.");
     }
     0
 }

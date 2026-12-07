@@ -5,7 +5,7 @@ import { DEFAULT_ITEMS } from '../data/defaultItems';
 import { StudioApp } from '../studio/StudioApp';
 
 describe('StudioApp (Native Settings UI)', () => {
-  it('renders 5 tabs, 12 cutout PNG items, pinned top-right close button, and switches VI/EN & Dark mode', async () => {
+  it('renders 7 tabs, 16 cutout PNG items, pinned top-right close button, and switches VI/EN & Dark mode', async () => {
     const user = userEvent.setup();
     render(<StudioApp />);
 
@@ -62,6 +62,15 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('daily-recalculate-btn')).toBeInTheDocument();
     expect(screen.getByTestId('quota-scope-per-cli')).toBeInTheDocument();
     expect(screen.getByTestId('quota-scope-per-session')).toBeInTheDocument();
+    expect(screen.getByTestId('rain-scope-cli-window')).toBeInTheDocument();
+    expect(screen.getByTestId('rain-scope-everywhere')).toBeInTheDocument();
+
+    // Open Display tab -> verify Rain Display Scope controls also exist alongside Overlay Behavior
+    await user.click(screen.getByRole('tab', { name: /Display/i }));
+    expect(screen.getByTestId('display-rain-scope-cli-window')).toBeInTheDocument();
+    expect(screen.getByTestId('display-rain-scope-everywhere')).toBeInTheDocument();
+    await user.click(screen.getByTestId('display-rain-scope-everywhere'));
+    await user.click(screen.getByRole('tab', { name: /Daily/i }));
 
     // Switch heatmap metric to Cost / Item and switch period to Month
     await user.click(screen.getByTestId('daily-metric-cost'));

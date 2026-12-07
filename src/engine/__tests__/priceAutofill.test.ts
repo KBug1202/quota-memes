@@ -7,6 +7,15 @@ describe('defaultItems & 3-tier priceAutofill (AC 4)', () => {
     expect(DEFAULT_ITEMS).toHaveLength(16);
     const categories = new Set(DEFAULT_ITEMS.map((item) => item.category));
     expect(categories).toEqual(new Set(['tech', 'gaming', 'lifestyle', 'food']));
+
+    const priceById = Object.fromEntries(DEFAULT_ITEMS.map((item) => [item.id, item.priceUSD]));
+    expect(priceById['gta-6']).toBe(79.99);
+    expect(priceById['quan-huy']).toBe(0.0196);
+    expect(priceById['valorant-vp']).toBe(0.0105);
+    expect(priceById['robux']).toBe(0.0125);
+    expect(priceById['primogem']).toBe(0.0165);
+    expect(priceById['vbucks']).toBe(0.0112);
+    expect(priceById['pubg-uc']).toBe(0.0165);
   });
 
   it('Tier 1 Regex: extracts USD, k, triệu/tr, and đ/vnd formats accurately', () => {

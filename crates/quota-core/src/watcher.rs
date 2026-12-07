@@ -14,7 +14,8 @@ use crate::daily::{
 use crate::ipc::{build_overlay_config_slice, send_overlay_event};
 use crate::model_mapper::resolve_cli_model_pricing;
 use crate::models::{
-    AdapterContext, ModelMatchType, OverlayEvent, QuotaScope, TokenUsageInput, TrackedAppId,
+    AdapterContext, HyprlandWindowInfo, ModelMatchType, OverlayEvent, PluginState, QuotaScope,
+    TokenUsageInput, TrackedAppId,
 };
 use crate::price_registry::maybe_auto_sync_pricing;
 use crate::pricing_math::calculate_cost_receipt;
@@ -63,10 +64,132 @@ struct WatchedCandidate {
     app_id: TrackedAppId,
     session_key: String,
     conversation_id: String,
+    cursor_prefix: String,
     file_path: PathBuf,
     adapter: Box<dyn TranscriptAdapter>,
     mtime_ms: u128,
     size: u64,
+}
+
+fn normalize_cwd(raw: &str) -> String {
+    raw.trim()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase()
+}
+
+fn extract_transcript_cwd(app_id: TrackedAppId, file_path: &Path) -> Option<String> {
+    if !matches!(app_id, TrackedAppId::ClaudeCodeCli | TrackedAppId::CodexCli) {
+        return None;
+    }
+    use std::io::{BufRead, BufReader};
+    let file = fs::File::open(file_path).ok()?;
+    let reader = BufReader::new(file);
+    for line in reader.lines().take(12).map_while(Result::ok) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || !trimmed.contains("cwd") {
+            continue;
+        }
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            let direct = val.get("cwd").and_then(|v| v.as_str());
+            let nested = val
+                .get("payload")
+                .and_then(|p| p.get("cwd"))
+                .and_then(|v| v.as_str());
+            if let Some(cwd) = direct.or(nested).map(str::trim).filter(|s| !s.is_empty()) {
+                return Some(cwd.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Resolves which active window (if any) owns `session_key` without ever stealing
+/// an active sibling window that already belongs to a different session of the same CLI.
+pub fn resolve_window_for_candidate(
+    session_key: &str,
+    app_id: TrackedAppId,
+    cand_cwd: Option<&str>,
+    active_windows: &[HyprlandWindowInfo],
+    state: &PluginState,
+) -> Option<String> {
+    let app_windows: Vec<&HyprlandWindowInfo> = active_windows
+        .iter()
+        .filter(|w| w.app_id == Some(app_id))
+        .collect();
+    if app_windows.is_empty() {
+        return None;
+    }
+
+    // 1. Existing exact binding for this session_key
+    if let Some(w) = app_windows.iter().find(|w| {
+        state
+            .window_to_session
+            .get(&w.address)
+            .map(|s| s.as_str())
+            == Some(session_key)
+    }) {
+        return Some(w.address.clone());
+    }
+
+    let is_bound_to_other_same_app_session = |addr: &str| -> bool {
+        let Some(bound_key) = state.window_to_session.get(addr) else {
+            return false;
+        };
+        if bound_key == session_key {
+            return false;
+        }
+        state
+            .sessions
+            .get(bound_key)
+            .map(|b| b.app_id == app_id)
+            .unwrap_or(false)
+    };
+
+    let norm_cand_cwd = cand_cwd.map(normalize_cwd).filter(|s| !s.is_empty());
+
+    // 2. Unbound / cross-app-stale window matching candidate cwd first, then any unbound window
+    if let Some(ref ccwd) = norm_cand_cwd {
+        if let Some(w) = app_windows.iter().find(|w| {
+            !is_bound_to_other_same_app_session(&w.address)
+                && w.cwd
+                    .as_deref()
+                    .map(normalize_cwd)
+                    .as_deref()
+                    == Some(ccwd.as_str())
+        }) {
+            return Some(w.address.clone());
+        }
+    }
+    if let Some(w) = app_windows
+        .iter()
+        .find(|w| !is_bound_to_other_same_app_session(&w.address))
+    {
+        return Some(w.address.clone());
+    }
+
+    // 3. All active windows of this CLI are already bound to other sessions of the same CLI:
+    //    - AntigravityCli uses PID-based hooks for exact window binding; never hijack another agy window.
+    if app_id == TrackedAppId::AntigravityCli {
+        return None;
+    }
+    //    - For watcher-tracked CLIs (Claude/Codex/Gemini/etc.): rebind if cwd matches (new chat in same repo terminal)
+    //      or if there is only a single open window of that CLI.
+    if let Some(ref ccwd) = norm_cand_cwd {
+        if let Some(w) = app_windows.iter().find(|w| {
+            w.cwd
+                .as_deref()
+                .map(normalize_cwd)
+                .as_deref()
+                == Some(ccwd.as_str())
+        }) {
+            return Some(w.address.clone());
+        }
+    }
+    if app_windows.len() == 1 {
+        return Some(app_windows[0].address.clone());
+    }
+    None
 }
 
 fn round10(val: f64) -> f64 {
@@ -260,6 +383,7 @@ fn discover_candidates_in(
                 app_id,
                 session_key: format!("{}:{}", key_prefix, root_conv_id),
                 conversation_id: conv_id,
+                cursor_prefix: app_id.as_str().to_string(),
                 file_path,
                 adapter: Box::new(AntigravityAdapter),
                 mtime_ms,
@@ -285,7 +409,7 @@ fn discover_candidates_in(
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
             == Some("subagents");
-        let session_key = if is_subagent {
+        let (session_key, cursor_prefix) = if is_subagent {
             if !include_subagents {
                 continue;
             }
@@ -295,14 +419,21 @@ fn discover_candidates_in(
                 .and_then(|p| p.file_name())
                 .and_then(|n| n.to_str())
                 .unwrap_or(&id);
-            format!("claude:{}", parent_session)
+            (
+                format!("claude:{}", parent_session),
+                format!("{}:{}", TrackedAppId::ClaudeCodeCli.as_str(), parent_session),
+            )
         } else {
-            format!("claude:{}", id)
+            (
+                format!("claude:{}", id),
+                TrackedAppId::ClaudeCodeCli.as_str().to_string(),
+            )
         };
         out.push(WatchedCandidate {
             app_id: TrackedAppId::ClaudeCodeCli,
             session_key,
             conversation_id: id,
+            cursor_prefix,
             file_path,
             adapter: Box::new(ClaudeCodeAdapter),
             mtime_ms,
@@ -326,6 +457,7 @@ fn discover_candidates_in(
             app_id: TrackedAppId::CodexCli,
             session_key: format!("codex:{}", id),
             conversation_id: id,
+            cursor_prefix: TrackedAppId::CodexCli.as_str().to_string(),
             file_path,
             adapter: Box::new(CodexAdapter),
             mtime_ms,
@@ -352,6 +484,7 @@ fn discover_candidates_in(
             app_id: TrackedAppId::GeminiCli,
             session_key: format!("gemini-cli:{}", id),
             conversation_id: id,
+            cursor_prefix: TrackedAppId::GeminiCli.as_str().to_string(),
             file_path,
             adapter: Box::new(GeminiCliAdapter),
             mtime_ms,
@@ -391,6 +524,7 @@ fn discover_candidates_in(
                     app_id,
                     session_key: format!("{}:{}", app_id.as_str(), task_id),
                     conversation_id: task_id,
+                    cursor_prefix: app_id.as_str().to_string(),
                     file_path,
                     adapter: Box::new(IdeExtAdapter),
                     mtime_ms,
@@ -512,6 +646,7 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                     transcript_path: cand.file_path.to_string_lossy().into_owned(),
                     model_name: None,
                     include_subagents: false,
+                    cursor_prefix: Some(cand.cursor_prefix),
                 },
                 &initial_state.cursors,
             );
@@ -656,6 +791,7 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                     transcript_path: cand.file_path.to_string_lossy().into_owned(),
                     model_name: None,
                     include_subagents: false,
+                    cursor_prefix: Some(cand.cursor_prefix.clone()),
                 },
                 &state.cursors,
             );
@@ -664,9 +800,14 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 continue;
             }
 
-            let matching_win = active_windows
-                .iter()
-                .find(|w| w.app_id == Some(cand.app_id));
+            let cand_cwd = extract_transcript_cwd(cand.app_id, &cand.file_path);
+            let win_addr = resolve_window_for_candidate(
+                &cand.session_key,
+                cand.app_id,
+                cand_cwd.as_deref(),
+                &active_windows,
+                &state,
+            );
             let mut delta_cost_usd = 0.0;
             let mut delta_input_cost_usd = 0.0;
             let mut delta_cache_write_cost_usd = 0.0;
@@ -762,7 +903,6 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
             }
 
             let short_id: String = cand.conversation_id.chars().take(8).collect();
-            let win_addr = matching_win.map(|w| w.address.clone());
             let session_tuple = {
                 let bucket = get_or_create_session_bucket(
                     &mut state,
@@ -869,6 +1009,8 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 round10(state.total_output_cost_usd + delta_output_cost_usd);
             dirty = true;
 
+            let session_bucket_snap = state.sessions.get(&cand.session_key).cloned();
+            let cli_pool_snap = state.cli_pools.get(cand.app_id.as_str()).cloned();
             let ev = OverlayEvent::TurnDelta {
                 timestamp: Utc::now().to_rfc3339(),
                 session_key: Some(cand.session_key),
@@ -883,6 +1025,8 @@ pub fn run_multi_app_watcher(_poll_ms: u64, stop_flag: Arc<AtomicBool>) {
                 session_count: active_count,
                 total_spent_usd: active_total,
                 fill_ratio,
+                session_bucket: session_bucket_snap,
+                cli_pool_bucket: cli_pool_snap,
                 item: active_item.clone(),
                 quota: state.last_quota_snapshot.clone(),
                 config: build_overlay_config_slice(config),

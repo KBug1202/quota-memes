@@ -1,6 +1,6 @@
 ---
 name: quota-memes
-description: Điều chỉnh trực tiếp Xưởng Quy Đổi Token (Quota Memes) bằng ngôn ngữ tự nhiên tiếng Việt hoặc tiếng Anh — đổi vật phẩm icon, chỉnh âm lượng/chất âm/kênh âm thanh, chỉnh độ cao rơi, vị trí icon trên từng cửa sổ CLI/Desktop, xem trạng thái các phiên AI đang chạy hoặc mở Native GTK Studio để import ảnh.
+description: Điều chỉnh trực tiếp Xưởng Quy Đổi Token (Quota Memes) bằng ngôn ngữ tự nhiên tiếng Việt hoặc tiếng Anh — đổi vật phẩm icon, chỉnh âm lượng/chất âm/kênh âm thanh, chỉnh độ cao rơi, vị trí icon trên từng cửa sổ CLI/Desktop, xem trạng thái các phiên AI đang chạy hoặc mở Native Studio (Linux/Windows) để import ảnh.
 ---
 
 # Xưởng Quy Đổi Token (`quota-memes`) — Điều Khiển Bằng Prompt Tự Nhiên
@@ -14,7 +14,7 @@ Khi người dùng nhắn yêu cầu chỉnh cài đặt bằng tiếng Việt h
 ### 1. Vật phẩm & Import ảnh (Items & Custom Images)
 - Xem danh sách vật phẩm / list items: `quota-meme item list`
 - Đổi vật phẩm / switch item (VD: *"đổi sang bát phở / Su-57 / xe tăng T-90M / RAM DDR5 / GTA 6 / Quân Huy / Robux"*): `quota-meme item <id>`
-  - IDs mặc định (16 ảnh cắt nền trong suốt): `pho-viet` (mặc định), `mi-hao-hao`, `brass-bullet`, `rtx-5090`, `mercedes-benz`, `su-57`, `t90m-tank`, `ram-ddr5-16gb`, `xbox-5`, `gta-6`, `quan-huy`, `valorant-rr`, `robux`, `primogem`, `vbucks`, `pubg-uc`
+  - IDs mặc định (16 ảnh cắt nền trong suốt): `pho-viet` (mặc định), `mi-hao-hao`, `brass-bullet`, `rtx-5090`, `mercedes-benz`, `su-57`, `t90m-tank`, `ram-ddr5-16gb`, `xbox-5`, `gta-6`, `quan-huy`, `valorant-vp`, `robux`, `primogem`, `vbucks`, `pubg-uc`
 - Import ảnh riêng / mở cửa sổ Cài đặt trực quan / open Studio: `quota-meme studio`
 
 ### 2. Âm thanh (Audio — Volume, Timbre, Channels, Mute)
@@ -40,7 +40,7 @@ Khi người dùng nhắn yêu cầu chỉnh cài đặt bằng tiếng Việt h
 - Chỉnh kích thước & độ mờ icon: `quota-meme icon-size <44-112>` · `quota-meme icon-opacity <35-100>`
 - Ẩn hoặc hiện lại từng icon riêng lẻ trên 1 cửa sổ: `quota-meme icon <list|hide <key> [label]|show <key|all>>`
 - Bật / tắt từng component hiển thị: `quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems|showStudioActiveBar|showStudioQuotaCard> <on|off>`
-- Chế độ Ngoại tuyến (chặn request OpenRouter, chỉ nhập giá tay): `quota-meme offline <on|off>`
+- Chế độ Ngoại tuyến (chặn 100% request đồng bộ bảng giá mạng, chỉ nhập giá tay): `quota-meme offline <on|off>`
 - Đổi giao diện Sáng / Tối: `quota-meme theme <light|dark>`
 - Bật / tắt chế độ giảm hiệu ứng (`.reduced-fx`): `quota-meme reduced-fx <on|off>`
 
@@ -48,12 +48,14 @@ Khi người dùng nhắn yêu cầu chỉnh cài đặt bằng tiếng Việt h
 - Xem chi phí & hạn mức thật `agy usage`: `quota-meme status`
 - Xem tất cả cửa sổ AI CLI/Desktop đang được theo dõi: `quota-meme apps`
 - Xem tổng kết cuối ngày & lịch heatmap (Ngày / Tháng / Năm): `quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]`
-- Chọn phạm vi gộp quota CLI (mặc định gộp chung mọi agent/subagent/swarm trong cùng CLI): `quota-meme quota-scope <per-cli|per-session>`
+- Chọn phạm vi tính token (mặc định tách riêng từng cửa sổ/phiên CLI, hoặc gộp chung theo loại CLI): `quota-meme quota-scope <per-session|per-cli>`
+- Chọn phạm vi hiển thị đồ rơi (mặc định chỉ rơi trong cửa sổ CLI riêng, hoặc rơi thẳng lên mọi màn hình đang xem): `quota-meme rain-scope <cli-window|everywhere>`
 - Bật/tắt tự reset icon lúc 00:00 (lịch sử ngày/tháng/năm vẫn lưu vĩnh viễn): `quota-meme daily-reset <on|off>`
 - Cấu hình nhắc tổng kết cuối ngày (mặc định 22:00): `quota-meme daily-summary <on|off|HH:MM>`
 - Đổi tiền tệ hiển thị (`USD` / `VND`): `quota-meme currency <usd|vnd>`
 - Tự động cập nhật bảng giá model liên tục: `quota-meme auto-sync <on|off>` · `quota-meme sync-interval <15-10080>`
 - Đồng bộ / khóa bảng giá thủ công (`models.dev`, `OpenRouter`, `LiteLLM`): `quota-meme sync [--source auto|models-dev|openrouter|litellm] [--apply]`, `quota-meme lock` / `quota-meme unlock`
+- Quy đổi lại toàn bộ chi phí & số món theo bảng giá Input/Cache/Output mới nhất (không mất lịch sử): `quota-meme recalculate [--sync] [--no-transcripts] [--json]`
 - Quy đổi lại toàn bộ chi phí token (tách Input / Cache Write / Cache Read / Output & bậc context dài) an toàn không tắt tiến trình đang chạy: `quota-meme recalculate [--sync] [--no-transcripts] [--json]`
 - Chỉnh chu kỳ quét token nền (`5–300` giây, mặc định `30s`) & chu kỳ làm mới tab Daily (`15–1440` phút, mặc định `60p`): `quota-meme poll-interval <5-300>` · `quota-meme daily-refresh <15-1440>`
 - Đặt lại bộ đếm (1 phiên hoặc toàn bộ): `quota-meme reset [sessionKey|all]`

@@ -72,6 +72,7 @@ pub fn build_overlay_config_slice(config: &PluginConfig) -> OverlayConfigSlice {
         hidden_icons: config.hidden_icons.clone(),
         components: config.components.clone(),
         quota_scope: config.quota_scope,
+        rain_scope: config.rain_scope,
         daily_reset_overlay_at_midnight: config.daily_reset_overlay_at_midnight,
     }
 }

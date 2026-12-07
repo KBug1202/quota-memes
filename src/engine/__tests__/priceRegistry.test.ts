@@ -15,6 +15,7 @@ import {
   resetModelPriceOverride,
   syncModelPrices,
 } from '../priceRegistry';
+import { calculateCostReceipt } from '../pricingMath';
 
 describe('priceRegistry (4-Layer Price Trust)', () => {
   it('provides LiteLLM-aligned snapshot models and all 4 official pricing URLs', () => {
@@ -319,5 +320,38 @@ describe('priceRegistry (4-Layer Price Trust)', () => {
     expect(autoRes.sourceUsed).toBe('openrouter');
     expect(autoRes.addedModels?.some((m) => m.id === 'gpt-6.9-ultra')).toBe(true);
     expect(autoRes.models.some((m) => m.id === 'gpt-6.9-ultra')).toBe(true);
+  });
+
+  it('clears contextTier on manual override and restores it on reset', () => {
+    const base = cloneSnapshotModels();
+    const gem = base.find((m) => m.id === 'gemini-2.5-pro')!;
+    expect(gem.contextTier).toBeDefined();
+
+    const overridden = applyManualPriceOverride(gem, {
+      priceIn: 1.0,
+      priceCacheWrite: 1.0,
+      priceCacheRead: 0.1,
+      priceOut: 2.0,
+    });
+    expect(overridden.contextTier).toBeUndefined();
+
+    const receipt = calculateCostReceipt(
+      {
+        uncachedInputTokens: 300_000,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 0,
+        outputTokens: 100_000,
+        thinkingTokens: 0,
+        agenticTurns: 1,
+      },
+      overridden,
+    );
+    expect(receipt.turnCostUSD).toBeCloseTo(0.5, 6);
+
+    const updated = base.map((m) => (m.id === 'gemini-2.5-pro' ? overridden : m));
+    const reset = resetModelPriceOverride('gemini-2.5-pro', SNAPSHOT_MODELS, updated);
+    const restored = reset.find((m) => m.id === 'gemini-2.5-pro')!;
+    expect(restored.isCustomOverride).toBe(false);
+    expect(restored.contextTier?.thresholdTokens).toBe(200_000);
   });
 });

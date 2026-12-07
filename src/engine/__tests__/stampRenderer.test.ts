@@ -17,7 +17,7 @@ const ALL_DEFAULT_IDS: DefaultItemId[] = [
   'xbox-5',
   'gta-6',
   'quan-huy',
-  'valorant-rr',
+  'valorant-vp',
   'robux',
   'primogem',
   'vbucks',

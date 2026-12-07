@@ -25,6 +25,8 @@ mod platform {
         size: Option<[i32; 2]>,
         class: Option<String>,
         title: Option<String>,
+        mapped: Option<bool>,
+        hidden: Option<bool>,
     }
 
     #[derive(Debug, Deserialize)]
@@ -118,6 +120,7 @@ mod platform {
     fn to_window_info(
         raw: &RawHyprClient,
         app_id: Option<TrackedAppId>,
+        cwd: Option<String>,
     ) -> Option<HyprlandWindowInfo> {
         let address = raw.address.clone()?;
         let pid = raw.pid.filter(|&p| p >= 0)? as u32;
@@ -135,7 +138,7 @@ mod platform {
             class_name: raw.class.clone().unwrap_or_default(),
             title: raw.title.clone().unwrap_or_default(),
             app_id,
-            cwd: None,
+            cwd,
         })
     }
 
@@ -148,7 +151,7 @@ mod platform {
         for c in &clients {
             if let Some(pid) = c.pid.filter(|&p| p >= 0).map(|p| p as u32) {
                 if ancestors.contains(&pid) {
-                    return to_window_info(c, None);
+                    return to_window_info(c, None, None);
                 }
             }
         }
@@ -197,7 +200,7 @@ mod platform {
         title: &str,
         children_by_ppid: &HashMap<u32, Vec<u32>>,
         comm_by_pid: &HashMap<u32, String>,
-    ) -> Option<TrackedAppId> {
+    ) -> Option<(TrackedAppId, u32)> {
         static RE_CLAUDE: OnceLock<Regex> = OnceLock::new();
         static RE_CODEX: OnceLock<Regex> = OnceLock::new();
         static RE_GEMINI: OnceLock<Regex> = OnceLock::new();
@@ -205,14 +208,17 @@ mod platform {
         let cls = class_name.to_lowercase();
         let ttl = title.to_lowercase();
 
-        if cls.contains("antigravity") || ttl.contains("antigravity") {
-            return Some(TrackedAppId::AntigravityDesktop);
+        if cls.contains("quota-meme") || cls == "quotamemes" {
+            return None;
+        }
+        if cls.contains("antigravity") {
+            return Some((TrackedAppId::AntigravityDesktop, root_pid));
         }
         if cls == "cursor" || cls.contains("cursor") {
-            return Some(TrackedAppId::CursorExt);
+            return Some((TrackedAppId::CursorExt, root_pid));
         }
         if cls == "code" || cls == "code-oss" || cls.contains("visual studio code") {
-            return Some(TrackedAppId::VscodeExt);
+            return Some((TrackedAppId::VscodeExt, root_pid));
         }
 
         let mut queue = VecDeque::new();
@@ -223,16 +229,16 @@ mod platform {
         while let Some(pid) = queue.pop_front() {
             let comm = comm_by_pid.get(&pid).map(|s| s.as_str()).unwrap_or("");
             if comm == "agy" || comm.starts_with("antigravity") {
-                return Some(TrackedAppId::AntigravityCli);
+                return Some((TrackedAppId::AntigravityCli, pid));
             }
             if comm == "claude" {
-                return Some(TrackedAppId::ClaudeCodeCli);
+                return Some((TrackedAppId::ClaudeCodeCli, pid));
             }
             if comm == "codex" {
-                return Some(TrackedAppId::CodexCli);
+                return Some((TrackedAppId::CodexCli, pid));
             }
             if comm == "gemini" {
-                return Some(TrackedAppId::GeminiCli);
+                return Some((TrackedAppId::GeminiCli, pid));
             }
 
             if matches!(comm, "node" | "bun" | "python3") {
@@ -244,13 +250,13 @@ mod platform {
                     let re_codex = RE_CODEX.get_or_init(|| Regex::new(r"\bcodex\b").unwrap());
                     let re_gemini = RE_GEMINI.get_or_init(|| Regex::new(r"\bgemini\b").unwrap());
                     if re_claude.is_match(&cmdline) && !cmdline.contains("quota-meme") {
-                        return Some(TrackedAppId::ClaudeCodeCli);
+                        return Some((TrackedAppId::ClaudeCodeCli, pid));
                     }
                     if re_codex.is_match(&cmdline) {
-                        return Some(TrackedAppId::CodexCli);
+                        return Some((TrackedAppId::CodexCli, pid));
                     }
                     if re_gemini.is_match(&cmdline) && !cmdline.contains("antigravity") {
-                        return Some(TrackedAppId::GeminiCli);
+                        return Some((TrackedAppId::GeminiCli, pid));
                     }
                 }
             }
@@ -265,9 +271,19 @@ mod platform {
         }
 
         if ttl == "agy" || ttl.starts_with("agy ") {
-            return Some(TrackedAppId::AntigravityCli);
+            return Some((TrackedAppId::AntigravityCli, root_pid));
+        }
+        if ttl.contains("antigravity") {
+            return Some((TrackedAppId::AntigravityDesktop, root_pid));
         }
         None
+    }
+
+    fn read_proc_cwd(pid: u32) -> Option<String> {
+        fs::read_link(format!("/proc/{pid}/cwd"))
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
     }
 
     pub fn scan_active_ai_windows() -> Vec<HyprlandWindowInfo> {
@@ -278,18 +294,22 @@ mod platform {
         let (children_by_ppid, comm_by_pid) = read_proc_children_map();
         let mut out = Vec::new();
         for c in &clients {
+            if c.hidden == Some(true) || c.mapped == Some(false) {
+                continue;
+            }
             let Some(pid) = c.pid.filter(|&p| p >= 0).map(|p| p as u32) else {
                 continue;
             };
-            let app_id = detect_app_from_tree(
+            let detected = detect_app_from_tree(
                 pid,
                 c.class.as_deref().unwrap_or(""),
                 c.title.as_deref().unwrap_or(""),
                 &children_by_ppid,
                 &comm_by_pid,
             );
-            if let Some(app_id) = app_id {
-                if let Some(info) = to_window_info(c, Some(app_id)) {
+            if let Some((app_id, matched_pid)) = detected {
+                let cwd = read_proc_cwd(matched_pid);
+                if let Some(info) = to_window_info(c, Some(app_id), cwd) {
                     out.push(info);
                 }
             }
@@ -310,7 +330,7 @@ mod platform {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsWindowVisible,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     };
 
     pub fn walk_ancestor_pids(start_pid: u32) -> Vec<u32> {
@@ -351,7 +371,7 @@ mod platform {
 
     unsafe extern "system" fn enum_window_proc(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
         let out = &mut *(lparam.0 as *mut Vec<HyprlandWindowInfo>);
-        if !IsWindowVisible(hwnd).as_bool() {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             return TRUE;
         }
         let len = GetWindowTextLengthW(hwnd);
@@ -370,22 +390,7 @@ mod platform {
         let pname = process_name_for_pid(pid).unwrap_or_default();
         let ltitle = title.to_lowercase();
 
-        let app_id = if pname.contains("antigravity") || ltitle.contains("antigravity") {
-            Some(TrackedAppId::AntigravityDesktop)
-        } else if pname.contains("cursor") {
-            Some(TrackedAppId::CursorExt)
-        } else if pname == "code" || pname.contains("code") {
-            Some(TrackedAppId::VscodeExt)
-        } else if pname.contains("claude") {
-            Some(TrackedAppId::ClaudeCodeCli)
-        } else if matches!(
-            pname.as_str(),
-            "windowsterminal" | "pwsh" | "powershell" | "cmd" | "alacritty" | "wezterm-gui"
-        ) {
-            Some(TrackedAppId::AntigravityCli)
-        } else {
-            None
-        };
+        let app_id = super::classify_windows_app(&pname, &ltitle);
 
         let Some(app_id) = app_id else {
             return TRUE;
@@ -458,4 +463,59 @@ pub fn resolve_hyprland_window_for_pid(start_pid: u32) -> Option<HyprlandWindowI
 
 pub fn scan_active_ai_windows() -> Vec<HyprlandWindowInfo> {
     platform::scan_active_ai_windows()
+}
+
+/// Cross-platform classifier for Windows process name + window title (both lowercase).
+pub fn classify_windows_app(
+    process_name_lower: &str,
+    title_lower: &str,
+) -> Option<crate::models::TrackedAppId> {
+    use crate::models::TrackedAppId;
+
+    let pname = process_name_lower.trim();
+    let ltitle = title_lower.trim();
+
+    if pname.contains("quota-meme") || pname == "quotamemes" || ltitle.contains("quota memes") {
+        return None;
+    }
+    if pname.contains("antigravity") {
+        return Some(TrackedAppId::AntigravityDesktop);
+    }
+    if pname.contains("cursor") {
+        return Some(TrackedAppId::CursorExt);
+    }
+    if pname == "codex" || pname.contains("codex") {
+        return Some(TrackedAppId::CodexCli);
+    }
+    if matches!(
+        pname,
+        "code" | "code - insiders" | "code-insiders" | "codium" | "vscodium"
+    ) {
+        return Some(TrackedAppId::VscodeExt);
+    }
+    if pname == "claude" || pname.contains("claude") {
+        return Some(TrackedAppId::ClaudeCodeCli);
+    }
+    if pname == "gemini" || pname.contains("gemini") {
+        return Some(TrackedAppId::GeminiCli);
+    }
+    if matches!(
+        pname,
+        "windowsterminal" | "wt" | "pwsh" | "powershell" | "cmd" | "alacritty" | "wezterm-gui" | "mintty"
+    ) {
+        if ltitle.contains("claude") {
+            return Some(TrackedAppId::ClaudeCodeCli);
+        }
+        if ltitle.contains("codex") {
+            return Some(TrackedAppId::CodexCli);
+        }
+        if ltitle.contains("gemini") && !ltitle.contains("antigravity") {
+            return Some(TrackedAppId::GeminiCli);
+        }
+        return Some(TrackedAppId::AntigravityCli);
+    }
+    if ltitle.contains("antigravity") {
+        return Some(TrackedAppId::AntigravityDesktop);
+    }
+    None
 }

@@ -1,4 +1,4 @@
-use crate::adapters::TranscriptAdapter;
+use crate::adapters::{cursor_key_for, read_cursor_steps, TranscriptAdapter};
 use crate::models::{AdapterContext, AdapterReadResult, TurnDelta};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -61,10 +61,10 @@ impl TranscriptAdapter for IdeExtAdapter {
             context.conversation_id.clone()
         };
         let mut updated_cursors = cursors.clone();
-        let mut seen_set: HashSet<u64> = updated_cursors
-            .get(&conv_id)
-            .map(|v| v.iter().copied().collect())
-            .unwrap_or_default();
+        let mut seen_set: HashSet<u64> =
+            read_cursor_steps(&updated_cursors, context.cursor_prefix.as_deref(), &conv_id)
+                .into_iter()
+                .collect();
         let mut deltas = Vec::new();
         let mut latest_main_model: Option<String> = None;
 
@@ -158,7 +158,8 @@ impl TranscriptAdapter for IdeExtAdapter {
 
         let mut sorted: Vec<u64> = seen_set.into_iter().collect();
         sorted.sort_unstable();
-        updated_cursors.insert(conv_id, sorted);
+        let ckey = cursor_key_for(context.cursor_prefix.as_deref(), &conv_id);
+        updated_cursors.insert(ckey, sorted);
 
         let is_terminal_turn = !deltas.is_empty();
         AdapterReadResult {

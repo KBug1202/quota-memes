@@ -3,8 +3,12 @@ pub mod sprites;
 
 use crate::linux::layer_shell::{Edge, KeyboardMode, Layer};
 use crate::linux::sprites::SpriteCache;
-use crate::physics::{plan_batches, spawn_particle, step_particles, RainParticle};
-use crate::state::{clamp_anchor, OverlayAction, OverlayDaemonState, PINNED_DESKTOP_ADDR};
+use crate::physics::{
+    plan_batches, spawn_particle, spawn_screen_particle, step_particles, RainParticle,
+};
+use crate::state::{
+    clamp_anchor, OverlayAction, OverlayDaemonState, RainTarget, PINNED_DESKTOP_ADDR,
+};
 use gtk::cairo::{Context, FontSlant, FontWeight, Operator, Region};
 use gtk::gdk;
 use gtk::glib;
@@ -14,7 +18,8 @@ use quota_core::data::default_items;
 use quota_core::i18n::{get_lang, item_name, tr};
 use quota_core::ipc::{get_ipc_endpoint, is_overlay_running, IpcServer};
 use quota_core::models::{
-    DailySummaryPayload, HyprlandWindowInfo, LanguageCode, QuotaScope, RelativeAnchor, ThemeMode,
+    DailySummaryPayload, HyprlandWindowInfo, LanguageCode, QuotaScope, RainScope, RelativeAnchor,
+    ThemeMode, TrackedAppId,
 };
 use quota_core::pricing_math::{format_compact_tokens, format_money};
 use quota_core::storage::{get_data_dir, get_overlay_pid_path, resolve_plugin_root};
@@ -45,6 +50,7 @@ struct ResolvedMonitor {
     width: i32,
     height: i32,
     active_ws: i64,
+    focused: bool,
     gdk_monitor: Option<gdk::Monitor>,
 }
 
@@ -261,6 +267,7 @@ impl DaemonInner {
                     width: rm.width.max(1),
                     height: rm.height.max(1),
                     active_ws: rm.active_workspace_id,
+                    focused: rm.focused,
                     gdk_monitor: matched_gdk,
                 },
             );
@@ -784,12 +791,16 @@ fn sync_windows(daemon: Rc<RefCell<DaemonInner>>) {
     }
 }
 
-fn spawn_rain_for_window(
+fn spawn_rain_for_target(
     daemon: Rc<RefCell<DaemonInner>>,
-    address: Option<&str>,
+    target: RainTarget,
     spawn_count: u32,
 ) {
-    let (item, fall_px, mon, lx, ly, ww, wh, ox, oy, pulse_target) = {
+    if target == RainTarget::Skip {
+        return;
+    }
+
+    let (item, fall_px, mon, lx, ly, ww, wh, ox, oy, screen_wide, pulse_target) = {
         let mut d = daemon.borrow_mut();
         if d.state.reduced_fx
             || spawn_count == 0
@@ -797,36 +808,39 @@ fn spawn_rain_for_window(
         {
             return;
         }
-        if let Some(addr) = address {
-            if d.state.is_window_hidden(addr) {
-                return;
-            }
-        }
-        let widget = address
-            .and_then(|a| d.icon_widgets.get(a).cloned())
-            .or_else(|| d.icon_widgets.values().next().cloned());
-
         let fall_px = d.state.config.fall_distance_px;
         let item = d.state.item.clone();
 
-        if let Some(w_rc) = widget {
-            let w = w_rc.borrow();
-            let (lx, ly, ww, wh) = w.window_local_bounds();
-            let (ox, oy) = w.icon_center_in_window();
-            let mon = w.monitor.clone();
-            (item, fall_px, mon, lx, ly, ww, wh, ox, oy, Some(w_rc.clone()))
-        } else {
-            if d.monitors_by_id.is_empty() {
-                d.refresh_monitors();
+        match target {
+            RainTarget::Skip => return,
+            RainTarget::Window(ref addr) => {
+                if d.state.is_window_hidden(addr) {
+                    return;
+                }
+                let Some(w_rc) = d.icon_widgets.get(addr).cloned() else {
+                    return;
+                };
+                let w = w_rc.borrow();
+                let (lx, ly, ww, wh) = w.window_local_bounds();
+                let (ox, oy) = w.icon_center_in_window();
+                let mon = w.monitor.clone();
+                (item, fall_px, mon, lx, ly, ww, wh, ox, oy, false, Some(w_rc.clone()))
             }
-            let Some(mon) = d.monitors_by_id.values().next().cloned() else {
-                return;
-            };
-            let ww = (mon.width - 40).clamp(120, 560);
-            let wh = (mon.height - 40).clamp(120, 460);
-            let lx = ((mon.width - ww) / 2).max(20);
-            let ly = ((mon.height - wh) / 2).max(20);
-            (item, fall_px, mon, lx, ly, ww, wh, ww as f64 / 2.0, 48.0, None)
+            RainTarget::FocusedMonitor => {
+                d.refresh_monitors();
+                let Some(mon) = d
+                    .monitors_by_id
+                    .values()
+                    .find(|m| m.focused)
+                    .or_else(|| d.monitors_by_id.values().next())
+                    .cloned()
+                else {
+                    return;
+                };
+                let ww = mon.width.max(120);
+                let wh = mon.height.max(120);
+                (item, fall_px, mon, 0, 0, ww, wh, ww as f64 / 2.0, 36.0, true, None)
+            }
         }
     };
 
@@ -976,15 +990,19 @@ fn spawn_rain_for_window(
             if b.destroyed {
                 return;
             }
-            let p = spawn_particle(
-                item_c,
-                b_count,
-                ox,
-                oy,
-                b.width,
-                b.height,
-                b.fall_distance_px,
-            );
+            let p = if screen_wide {
+                spawn_screen_particle(item_c, b_count, b.width, b.height, b.fall_distance_px)
+            } else {
+                spawn_particle(
+                    item_c,
+                    b_count,
+                    ox,
+                    oy,
+                    b.width,
+                    b.height,
+                    b.fall_distance_px,
+                )
+            };
             b.particles.push(p);
             b.pending_batches = b.pending_batches.saturating_sub(1);
         };
@@ -1046,6 +1064,7 @@ fn open_quick_popup(daemon: Rc<RefCell<DaemonInner>>, widget: Rc<RefCell<WindowI
         is_dark,
         audio_cfg,
         fall_px,
+        cur_rain_scope,
         cur_item_id,
         custom_items,
         mon,
@@ -1072,6 +1091,7 @@ fn open_quick_popup(daemon: Rc<RefCell<DaemonInner>>, widget: Rc<RefCell<WindowI
             d.state.config.theme == ThemeMode::Dark,
             d.state.config.audio.clone(),
             d.state.config.fall_distance_px,
+            d.state.config.rain_scope,
             d.state.item.id.clone(),
             d.state.custom_items.clone(),
             w.monitor.clone(),
@@ -1127,7 +1147,7 @@ fn open_quick_popup(daemon: Rc<RefCell<DaemonInner>>, widget: Rc<RefCell<WindowI
     }
 
     let pop_w = 296;
-    let pop_h = 392;
+    let pop_h = 444;
     let win = gtk::Window::new(gtk::WindowType::Toplevel);
     win.style_context().add_class("qm-popup");
     win.set_decorated(false);
@@ -1347,6 +1367,48 @@ fn open_quick_popup(daemon: Rc<RefCell<DaemonInner>>, widget: Rc<RefCell<WindowI
         vbox.pack_start(&f_row, false, false, 0);
     }
 
+    // Rain display scope section (CLI window only vs All screens)
+    {
+        let r_lbl = gtk::Label::new(Some(tr(lang, "rain_scope")));
+        r_lbl.style_context().add_class("qm-label");
+        r_lbl.set_xalign(0.0);
+        vbox.pack_start(&r_lbl, false, false, 0);
+
+        let r_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let rain_btns: Rc<RefCell<Vec<(RainScope, gtk::Button)>>> =
+            Rc::new(RefCell::new(Vec::new()));
+        let rain_opts = [
+            (RainScope::CliWindow, tr(lang, "rain_scope_cli")),
+            (RainScope::Everywhere, tr(lang, "rain_scope_everywhere")),
+        ];
+        for (rval, rlbl) in rain_opts {
+            let b = gtk::Button::with_label(rlbl);
+            b.style_context().add_class(if cur_rain_scope == rval {
+                "qm-btn-active"
+            } else {
+                "qm-btn"
+            });
+            rain_btns.borrow_mut().push((rval, b.clone()));
+            let daemon_c = daemon.clone();
+            let btns_c = rain_btns.clone();
+            b.connect_clicked(move |_| {
+                daemon_c.borrow_mut().state.set_rain_scope(rval);
+                for (k, btn_ref) in btns_c.borrow().iter() {
+                    let sc = btn_ref.style_context();
+                    sc.remove_class("qm-btn-active");
+                    sc.remove_class("qm-btn");
+                    sc.add_class(if *k == rval {
+                        "qm-btn-active"
+                    } else {
+                        "qm-btn"
+                    });
+                }
+            });
+            r_row.pack_start(&b, true, true, 0);
+        }
+        vbox.pack_start(&r_row, false, false, 0);
+    }
+
     // Item switcher section
     if comps.show_quick_popup_items {
         let i_lbl = gtk::Label::new(Some(tr(lang, "pick_item")));
@@ -1433,7 +1495,7 @@ fn open_quick_popup(daemon: Rc<RefCell<DaemonInner>>, widget: Rc<RefCell<WindowI
                 let d = daemon_c.borrow();
                 d.audio.play_stamp(&d.state.config.audio);
             }
-            spawn_rain_for_window(daemon_c.clone(), Some(&addr_c), 1);
+            spawn_rain_for_target(daemon_c.clone(), RainTarget::Window(addr_c.clone()), 1);
         });
         act_row.pack_start(&btn_spam, true, true, 0);
     }
@@ -1593,7 +1655,7 @@ fn dispatch_action(daemon: Rc<RefCell<DaemonInner>>, action: OverlayAction) {
             fill_ratio,
         } => {
             sync_windows(daemon.clone());
-            {
+            let rain_target = {
                 let d = daemon.borrow();
                 let is_per_cli = d.state.config.quota_scope == QuotaScope::PerCli;
                 if is_per_cli && app_id.is_some() {
@@ -1608,19 +1670,36 @@ fn dispatch_action(daemon: Rc<RefCell<DaemonInner>>, action: OverlayAction) {
                     if let Some(w) = d.icon_widgets.get(addr) {
                         w.borrow().area.queue_draw();
                     }
-                } else {
-                    for w in d.icon_widgets.values() {
-                        w.borrow().area.queue_draw();
+                }
+                let visible_widgets: Vec<(String, Option<TrackedAppId>)> = d
+                    .icon_widgets
+                    .iter()
+                    .map(|(k, w)| (k.clone(), w.borrow().win_info.app_id))
+                    .collect();
+                let target = d.state.resolve_turn_delta_rain_target(
+                    address.as_deref(),
+                    app_id,
+                    &visible_widgets,
+                );
+                match &target {
+                    RainTarget::Window(_) => {
+                        if spawn_count > 0 {
+                            d.audio.play_stamp(&d.state.config.audio);
+                        } else {
+                            d.audio.play_progress(fill_ratio as f32, &d.state.config.audio);
+                        }
                     }
+                    RainTarget::FocusedMonitor => {
+                        if spawn_count > 0 {
+                            d.audio.play_stamp(&d.state.config.audio);
+                        }
+                    }
+                    RainTarget::Skip => {}
                 }
-                if spawn_count > 0 {
-                    d.audio.play_stamp(&d.state.config.audio);
-                } else {
-                    d.audio.play_progress(fill_ratio as f32, &d.state.config.audio);
-                }
-            }
-            if spawn_count > 0 {
-                spawn_rain_for_window(daemon, address.as_deref(), spawn_count);
+                target
+            };
+            if spawn_count > 0 && rain_target != RainTarget::Skip {
+                spawn_rain_for_target(daemon, rain_target, spawn_count);
             }
         }
         OverlayAction::TestRain {
@@ -1628,11 +1707,18 @@ fn dispatch_action(daemon: Rc<RefCell<DaemonInner>>, action: OverlayAction) {
             spawn_count,
         } => {
             sync_windows(daemon.clone());
-            {
+            let rain_target = {
                 let d = daemon.borrow();
+                let visible_widgets: Vec<(String, Option<TrackedAppId>)> = d
+                    .icon_widgets
+                    .iter()
+                    .map(|(k, w)| (k.clone(), w.borrow().win_info.app_id))
+                    .collect();
                 d.audio.play_stamp(&d.state.config.audio);
-            }
-            spawn_rain_for_window(daemon, address.as_deref(), spawn_count);
+                d.state
+                    .resolve_test_rain_target(address.as_deref(), &visible_widgets)
+            };
+            spawn_rain_for_target(daemon, rain_target, spawn_count);
         }
         OverlayAction::ShowDailySummary(summary) => {
             show_daily_summary_toast(daemon, *summary);

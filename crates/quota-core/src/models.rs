@@ -674,6 +674,7 @@ pub struct AdapterContext {
     pub transcript_path: String,
     pub model_name: Option<String>,
     pub include_subagents: bool,
+    pub cursor_prefix: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -732,10 +733,28 @@ fn default_daily_summary_hour() -> u8 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum QuotaScope {
     #[serde(rename = "per-cli")]
-    #[default]
     PerCli,
     #[serde(rename = "per-session")]
+    #[default]
     PerSession,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum RainScope {
+    #[serde(rename = "cli-window")]
+    #[default]
+    CliWindow,
+    #[serde(rename = "everywhere")]
+    Everywhere,
+}
+
+impl RainScope {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::CliWindow => "cli-window",
+            Self::Everywhere => "everywhere",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -778,6 +797,7 @@ pub struct PluginConfig {
     pub hidden_icons: BTreeMap<String, String>,
     pub components: ComponentVisibilityConfig,
     pub quota_scope: QuotaScope,
+    pub rain_scope: RainScope,
     #[serde(default = "default_true")]
     pub daily_reset_overlay_at_midnight: bool,
     #[serde(default = "default_true")]
@@ -908,6 +928,8 @@ pub struct PluginState {
     pub total_thinking_tokens: u64,
     pub cursors: BTreeMap<String, Vec<u64>>,
     pub pending_turn: Option<PendingTurnState>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending_turns: BTreeMap<String, PendingTurnState>,
     pub recent_turns: Vec<RecordedTurn>,
     pub sessions: BTreeMap<String, SessionBucket>,
     pub cli_pools: BTreeMap<String, SessionBucket>,
@@ -1039,6 +1061,7 @@ pub struct OverlayConfigSlice {
     pub hidden_icons: BTreeMap<String, String>,
     pub components: ComponentVisibilityConfig,
     pub quota_scope: QuotaScope,
+    pub rain_scope: RainScope,
     #[serde(default = "default_true")]
     pub daily_reset_overlay_at_midnight: bool,
 }
@@ -1064,7 +1087,8 @@ impl Default for OverlayConfigSlice {
             window_icon_offsets: BTreeMap::new(),
             hidden_icons: BTreeMap::new(),
             components: ComponentVisibilityConfig::default(),
-            quota_scope: QuotaScope::PerCli,
+            quota_scope: QuotaScope::PerSession,
+            rain_scope: RainScope::CliWindow,
             daily_reset_overlay_at_midnight: true,
         }
     }
@@ -1094,6 +1118,10 @@ pub enum OverlayEvent {
         #[serde(rename = "totalSpentUSD")]
         total_spent_usd: f64,
         fill_ratio: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_bucket: Option<SessionBucket>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli_pool_bucket: Option<SessionBucket>,
         item: CatalogItem,
         quota: Option<UsageQuotaSnapshot>,
         config: OverlayConfigSlice,

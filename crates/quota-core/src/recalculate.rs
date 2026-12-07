@@ -136,7 +136,7 @@ fn scan_transcripts_readonly(
 
     let candidates =
         discover_candidates_for_home(home, TRANSCRIPT_RECALC_MAX_AGE_MS, config.include_subagents);
-    let mut seen_turns: HashSet<(String, String, u64)> = HashSet::new();
+    let mut seen_turns: HashSet<(String, String, String, u64)> = HashSet::new();
 
     for cand in candidates {
         let ctx = AdapterContext {
@@ -144,6 +144,7 @@ fn scan_transcripts_readonly(
             transcript_path: cand.file_path.to_string_lossy().into_owned(),
             model_name: None,
             include_subagents: false,
+            cursor_prefix: Some(cand.app_id.as_str().to_string()),
         };
         let adapter = select_adapter(&ctx);
         let empty_cursors = BTreeMap::new();
@@ -151,7 +152,8 @@ fn scan_transcripts_readonly(
 
         for d in &res.deltas {
             let dedup_key = (
-                d.adapter_id.clone(),
+                cand.app_id.as_str().to_string(),
+                cand.session_key.clone(),
                 d.conversation_id.clone(),
                 d.step_index,
             );
@@ -730,7 +732,7 @@ pub fn recalculate_all_costs(data_dir: &Path, opts: &RecalculateOptions) -> Reca
         synced_models_count: config.pricing_models.len(),
         item_count_before,
         item_count_after: global_metrics.count,
-        item_name: active_item.name,
+        item_name: crate::i18n::item_name(config.language, &active_item.id, Some(&active_item.name)),
     };
 
     RecalculateResult {

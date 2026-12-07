@@ -170,7 +170,8 @@ function createFallbackBootstrap(): StudioBootstrapData {
     defaultIconAnchor: { relX: 0.93, relY: 0.88 },
     windowIconOffsets: {},
     hiddenIcons: {},
-    quotaScope: 'per-cli',
+    quotaScope: 'per-session',
+    rainScope: 'cli-window',
     dailyResetOverlayAtMidnight: true,
     dailySummaryEnabled: true,
     dailySummaryHour: 22,
@@ -237,7 +238,10 @@ async function fallbackBridgeCall<T>(
   }
   if (action === 'getDailyHistory') {
     const empty: DailyHistoryFile = { version: 1, days: {} };
-    return empty as T;
+    return {
+      history: empty,
+      today: new Date().toISOString().slice(0, 10),
+    } as T;
   }
   if (action === 'recalculateCosts') {
     return {
@@ -257,14 +261,17 @@ async function fallbackBridgeCall<T>(
       },
     } as T;
   }
-  if (action === 'syncOpenRouter') {
+  if (action === 'syncPricesNow') {
     const res: PricingSyncResult = {
       status: 'offline-fallback',
       models: cloneSnapshotModels(),
       diffs: [],
       syncedAt: new Date().toISOString(),
     };
-    return res as T;
+    return {
+      synced: false,
+      result: res,
+    } as T;
   }
   return payload as T;
 }

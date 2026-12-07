@@ -899,7 +899,8 @@ export function StudioApp() {
   const activeCliPools = Object.values(sessionState.cliPools ?? {}).sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt),
   );
-  const isPooledQuotaView = (config.quotaScope ?? 'per-cli') !== 'per-session';
+  const isPooledQuotaView = config.quotaScope === 'per-cli';
+  const currentRainScope = config.rainScope ?? 'cli-window';
   const displayedSessionRows = isPooledQuotaView ? activeCliPools : activeSessions;
   const quotaBuckets = sessionState.lastQuotaSnapshot?.buckets ?? [];
   const activeImgSrc =
@@ -1114,7 +1115,7 @@ export function StudioApp() {
         </div>
       </header>
 
-      {/* Main Compact 5-Tab Content */}
+      {/* Main Compact 7-Tab Content */}
       <main className="mx-auto w-full max-w-4xl flex-1 space-y-3 px-4 py-3">
         <Tabs
           tabs={navTabs}
@@ -1531,6 +1532,47 @@ export function StudioApp() {
                     label={t.alwaysShowIcon}
                     description={t.alwaysShowDesc}
                   />
+                </div>
+
+                <div
+                  data-testid="display-rain-scope-panel"
+                  className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <CloudRain size={14} strokeWidth={2.2} className="text-[var(--gold-text)]" />
+                      <span className="text-xs font-extrabold text-[var(--ink-primary)]">
+                        {t.rainScopeLabel}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        variant={currentRainScope === 'cli-window' ? 'gold' : 'paper'}
+                        size="sm"
+                        data-testid="display-rain-scope-cli-window"
+                        onClick={() => {
+                          playUiClick();
+                          void persistConfig({ ...config, rainScope: 'cli-window' });
+                        }}
+                      >
+                        {t.rainScopeCliWindow}
+                      </Button>
+                      <Button
+                        variant={currentRainScope === 'everywhere' ? 'gold' : 'paper'}
+                        size="sm"
+                        data-testid="display-rain-scope-everywhere"
+                        onClick={() => {
+                          playUiClick();
+                          void persistConfig({ ...config, rainScope: 'everywhere' });
+                        }}
+                      >
+                        {t.rainScopeEverywhere}
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    {t.rainScopeDesc}
+                  </p>
                 </div>
 
                 <Slider
@@ -2352,9 +2394,11 @@ export function StudioApp() {
                               const mins = config.pricingSyncIntervalMinutes ?? 1440;
                               if (mins === 15) return t.intervalShort15m;
                               if (mins === 60) return t.intervalShort1h;
+                              if (mins === 360) return t.intervalShort6h;
                               if (mins === 720) return t.intervalShort12h;
                               if (mins === 1440) return t.intervalShort24h;
-                              return t.intervalShort6h;
+                              if (mins % 60 === 0) return `${mins / 60}h`;
+                              return `${mins}${config.language === 'en' ? 'm' : 'p'}`;
                             })(),
                           )
                         : t.policyManualOnlyBadge}

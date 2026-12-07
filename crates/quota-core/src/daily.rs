@@ -255,6 +255,7 @@ pub fn ensure_daily_rollover(
         state.total_output_tokens = 0;
         state.total_thinking_tokens = 0;
         state.pending_turn = None;
+        state.pending_turns.clear();
         state.recent_turns.clear();
         state.sessions.clear();
         state.cli_pools.clear();

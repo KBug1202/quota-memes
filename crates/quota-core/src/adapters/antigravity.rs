@@ -1,4 +1,4 @@
-use crate::adapters::TranscriptAdapter;
+use crate::adapters::{cursor_key_for, read_cursor_steps, TranscriptAdapter};
 use crate::models::{AdapterContext, AdapterReadResult, TurnDelta};
 use chrono::Utc;
 use regex::Regex;
@@ -477,20 +477,25 @@ impl TranscriptAdapter for AntigravityAdapter {
             }
             visited.insert(current.conversation_id.clone());
 
-            let prev_seen = updated_cursors
-                .get(&current.conversation_id)
-                .map(|v| v.as_slice())
-                .unwrap_or(&[]);
+            let prev_seen = read_cursor_steps(
+                &updated_cursors,
+                context.cursor_prefix.as_deref(),
+                &current.conversation_id,
+            );
 
             let parsed = parse_antigravity_transcript_file(
                 &current.transcript_path,
                 &current.conversation_id,
-                prev_seen,
+                &prev_seen,
                 current.is_subagent,
                 fallback_model,
             );
 
-            updated_cursors.insert(current.conversation_id.clone(), parsed.new_seen_steps);
+            let ckey = cursor_key_for(
+                context.cursor_prefix.as_deref(),
+                &current.conversation_id,
+            );
+            updated_cursors.insert(ckey, parsed.new_seen_steps);
             all_deltas.extend(parsed.deltas);
 
             if !current.is_subagent {

@@ -144,6 +144,15 @@ fn data_catalogs_and_i18n_counts() {
     assert!(categories.contains(&ItemCategory::Lifestyle));
     assert!(categories.contains(&ItemCategory::Food));
 
+    let price_of = |id: &str| items.iter().find(|i| i.id == id).unwrap().price_usd;
+    assert_eq!(price_of("gta-6"), 79.99);
+    assert_eq!(price_of("quan-huy"), 0.0196);
+    assert_eq!(price_of("valorant-vp"), 0.0105);
+    assert_eq!(price_of("robux"), 0.0125);
+    assert_eq!(price_of("primogem"), 0.0165);
+    assert_eq!(price_of("vbucks"), 0.0112);
+    assert_eq!(price_of("pubg-uc"), 0.0165);
+
     assert_eq!(price_dictionary().len(), 15);
     let snaps = snapshot_models();
     assert_eq!(snaps.len(), 64);
@@ -167,6 +176,8 @@ fn data_catalogs_and_i18n_counts() {
     }
     assert_eq!(item_name(LanguageCode::Vi, "pho-viet", None), "Bát Phở Việt Nam");
     assert_eq!(item_name(LanguageCode::En, "pho-viet", None), "Vietnamese Pho Bowl");
+    assert_eq!(item_name(LanguageCode::Vi, "valorant-vp", None), "Valorant VP");
+    assert_eq!(item_name(LanguageCode::En, "valorant-vp", None), "Valorant VP");
     assert_eq!(tr(LanguageCode::Vi, "popup_title"), "XƯỞNG QUOTA · CÀI ĐẶT NHANH");
     assert_eq!(tr(LanguageCode::En, "popup_title"), "QUOTA MEMES · QUICK CONTROLS");
 }
@@ -275,7 +286,32 @@ fn pricing_math_cost_receipt_and_formatting() {
         format_money(0.0042, CurrencyCode::USD, DEFAULT_VND_RATE),
         "$0.0042"
     );
+    assert_eq!(format_money(0.01, CurrencyCode::USD, DEFAULT_VND_RATE), "$0.01");
+    assert_eq!(format_money(0.05, CurrencyCode::USD, DEFAULT_VND_RATE), "$0.05");
+    assert_eq!(format_money(0.1, CurrencyCode::USD, DEFAULT_VND_RATE), "$0.10");
+    assert_eq!(
+        format_money(0.0105, CurrencyCode::USD, DEFAULT_VND_RATE),
+        "$0.0105"
+    );
+    assert_eq!(
+        format_money(0.0112, CurrencyCode::USD, DEFAULT_VND_RATE),
+        "$0.0112"
+    );
+    assert_eq!(
+        format_money(0.0125, CurrencyCode::USD, DEFAULT_VND_RATE),
+        "$0.0125"
+    );
+    assert_eq!(
+        format_money(0.0165, CurrencyCode::USD, DEFAULT_VND_RATE),
+        "$0.0165"
+    );
+    assert_eq!(
+        format_money(0.0196, CurrencyCode::USD, DEFAULT_VND_RATE),
+        "$0.0196"
+    );
     assert_eq!(format_money(1.0, CurrencyCode::VND, 25_450.0), "25.450₫");
+    assert_eq!(format_money(0.0196, CurrencyCode::VND, 25_450.0), "499₫");
+    assert_eq!(format_money(0.0165, CurrencyCode::VND, 25_450.0), "420₫");
     assert_eq!(format_money(0.0, CurrencyCode::USD, DEFAULT_VND_RATE), "$0.00");
     assert_eq!(format_money(0.0, CurrencyCode::VND, DEFAULT_VND_RATE), "0₫");
 }
@@ -737,6 +773,7 @@ fn all_five_transcript_adapters_and_quota_parser() {
             transcript_path: transcript_path.to_string_lossy().into_owned(),
             model_name: None,
             include_subagents: true,
+            cursor_prefix: None,
         },
         &BTreeMap::new(),
     );
@@ -761,6 +798,7 @@ fn all_five_transcript_adapters_and_quota_parser() {
             transcript_path: transcript_path.to_string_lossy().into_owned(),
             model_name: None,
             include_subagents: true,
+            cursor_prefix: None,
         },
         &first.updated_cursors,
     );
@@ -801,6 +839,7 @@ fn all_five_transcript_adapters_and_quota_parser() {
             transcript_path: main_path.to_string_lossy().into_owned(),
             model_name: None,
             include_subagents: true,
+            cursor_prefix: None,
         },
         &BTreeMap::new(),
     );
@@ -843,6 +882,7 @@ fn all_five_transcript_adapters_and_quota_parser() {
         transcript_path: claude_file.to_string_lossy().into_owned(),
         model_name: None,
         include_subagents: true,
+        cursor_prefix: None,
     };
     assert!(claude.can_handle(&c_ctx));
     let c_res = claude.read_turn_deltas(&c_ctx, &BTreeMap::new());
@@ -883,6 +923,7 @@ fn all_five_transcript_adapters_and_quota_parser() {
         transcript_path: codex_file.to_string_lossy().into_owned(),
         model_name: None,
         include_subagents: true,
+        cursor_prefix: None,
     };
     assert!(codex.can_handle(&cx_ctx));
     let cx1 = codex.read_turn_deltas(&cx_ctx, &BTreeMap::new());
@@ -913,6 +954,7 @@ fn all_five_transcript_adapters_and_quota_parser() {
         transcript_path: gem_file.to_string_lossy().into_owned(),
         model_name: None,
         include_subagents: true,
+        cursor_prefix: None,
     };
     assert!(gem.can_handle(&g_ctx));
     let g_res = gem.read_turn_deltas(&g_ctx, &BTreeMap::new());
@@ -941,6 +983,7 @@ fn all_five_transcript_adapters_and_quota_parser() {
         transcript_path: ide_file.to_string_lossy().into_owned(),
         model_name: None,
         include_subagents: true,
+        cursor_prefix: None,
     };
     assert!(ide.can_handle(&ide_ctx));
     let ide_pending = ide.read_turn_deltas(&ide_ctx, &BTreeMap::new());
@@ -1241,6 +1284,18 @@ fn storage_migrations_and_loopback_tcp_ipc() {
     assert!(!migrated.show_count_badge);
     assert!(!migrated.components.show_count_badge);
 
+    // Renamed selectedItemId 'valorant-rr' auto-migrates to 'valorant-vp'
+    fs::write(
+        tmp_dir.join("config.json"),
+        json!({
+            "selectedItemId": "valorant-rr"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let migrated_vp = load_plugin_config(&tmp_dir);
+    assert_eq!(migrated_vp.selected_item_id, "valorant-vp");
+
     // build_overlay_config_slice preserves selectedItemId & omits pricingModels
     let slice = build_overlay_config_slice(&loaded);
     assert_eq!(slice.selected_item_id.as_deref(), Some("pho-viet"));
@@ -1489,6 +1544,7 @@ fn swarm_subagents_workflow_links_and_dedup() {
         transcript_path: coord_path.to_string_lossy().into_owned(),
         model_name: None,
         include_subagents: true,
+        cursor_prefix: None,
     };
 
     // 1 & 2. All 6 transcripts (coord + 4 direct + 1 nested) counted = 21,000 input + 2,100 output
@@ -1595,8 +1651,12 @@ fn swarm_subagents_workflow_links_and_dedup() {
 #[test]
 fn shared_per_cli_pooling_and_cli_isolation() {
     let data_dir = make_temp_dir("per-cli-pool");
-    let cfg = load_plugin_config(&data_dir);
-    assert_eq!(cfg.quota_scope, QuotaScope::PerCli);
+    let mut cfg = load_plugin_config(&data_dir);
+    assert_eq!(cfg.quota_scope, QuotaScope::PerSession);
+    assert_eq!(cfg.rain_scope, RainScope::CliWindow);
+    // Explicitly enable PerCli to test unified per-CLI pooling
+    cfg.quota_scope = QuotaScope::PerCli;
+    save_plugin_config(&cfg, &data_dir).unwrap();
 
     let brain = data_dir.join("brain");
     let write_step = |conv: &str, step: u64, input: u64, output: u64| -> PathBuf {
@@ -2244,6 +2304,407 @@ fn context_tiered_pricing_canonical_mapping_and_recalculate_pipeline() {
         e,
         OverlayEvent::ConfigUpdated { state: Some(s), .. } if (s.total_spent_usd - 6.0).abs() < 1e-6
     )));
+
+    let _ = fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn manual_override_clears_context_tier_and_reset_restores_it() {
+    let models = clone_snapshot_models();
+    let base = models
+        .iter()
+        .find(|m| m.id == "gemini-2.5-pro")
+        .expect("gemini-2.5-pro in snapshot");
+    assert!(
+        base.context_tier.is_some(),
+        "gemini-2.5-pro should start with >200k context tier"
+    );
+
+    let overridden = apply_manual_price_override(
+        base,
+        &ManualPricePatch {
+            price_in: Some(1.0),
+            price_cache_write: Some(1.0),
+            price_cache_read: Some(0.1),
+            price_out: Some(2.0),
+        },
+    );
+    assert!(
+        overridden.context_tier.is_none(),
+        "manual override must clear context_tier so >200k prompts honor manual rates"
+    );
+    let receipt = calculate_cost_receipt(
+        &TokenUsageInput {
+            uncached_input_tokens: 300_000.0,
+            cache_write_tokens: 0.0,
+            cache_read_tokens: 0.0,
+            output_tokens: 100_000.0,
+            thinking_tokens: 0.0,
+            agentic_turns: 1.0,
+        },
+        &overridden,
+    );
+    assert_close(receipt.turn_cost_usd, 0.50, 1e-6);
+
+    let updated_list: Vec<ModelPricing> = models
+        .iter()
+        .map(|m| {
+            if m.id == "gemini-2.5-pro" {
+                overridden.clone()
+            } else {
+                m.clone()
+            }
+        })
+        .collect();
+    let restored = reset_model_price_override("gemini-2.5-pro", &snapshot_models(), &updated_list);
+    let restored_gem = restored
+        .iter()
+        .find(|m| m.id == "gemini-2.5-pro")
+        .expect("restored gemini-2.5-pro");
+    assert_eq!(restored_gem.is_custom_override, Some(false));
+    assert!(
+        restored_gem.context_tier.is_some(),
+        "reset must restore reference context_tier"
+    );
+    assert_eq!(
+        restored_gem.context_tier.as_ref().unwrap().threshold_tokens,
+        200_000
+    );
+}
+
+#[test]
+fn storage_reload_preserves_custom_model_order() {
+    let dir = make_temp_dir("custom_model_order");
+    let mut cfg = create_default_plugin_config();
+    let make_custom = |id: &str, name: &str| ModelPricing {
+        id: id.to_string(),
+        name: name.to_string(),
+        provider: ProviderName::Custom,
+        price_in: 1.0,
+        price_cache_write: 1.0,
+        price_cache_read: 0.1,
+        price_out: 4.0,
+        context_window: 128_000,
+        context_tier: None,
+        source: PriceSource::Custom,
+        updated_at: "2026-12-07T00:00:00Z".to_string(),
+        official_pricing_url: String::new(),
+        open_router_id: None,
+        is_custom_override: Some(true),
+    };
+    cfg.pricing_models
+        .insert(0, make_custom("custom-beta", "Custom Beta"));
+    cfg.pricing_models
+        .insert(0, make_custom("custom-alpha", "Custom Alpha"));
+    save_plugin_config(&cfg, &dir).unwrap();
+
+    let first = load_plugin_config(&dir);
+    assert_eq!(first.pricing_models[0].id, "custom-alpha");
+    assert_eq!(first.pricing_models[1].id, "custom-beta");
+
+    save_plugin_config(&first, &dir).unwrap();
+    let second = load_plugin_config(&dir);
+    assert_eq!(second.pricing_models[0].id, "custom-alpha");
+    assert_eq!(second.pricing_models[1].id, "custom-beta");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn windows_app_classifier_handles_codex_vscode_terminals_and_self_exclusion() {
+    use quota_core::window_matcher::classify_windows_app;
+
+    assert_eq!(
+        classify_windows_app("codex", "codex"),
+        Some(TrackedAppId::CodexCli)
+    );
+    assert_eq!(
+        classify_windows_app("code", "main.rs - visual studio code"),
+        Some(TrackedAppId::VscodeExt)
+    );
+    assert_eq!(
+        classify_windows_app("code - insiders", "workspace"),
+        Some(TrackedAppId::VscodeExt)
+    );
+    assert_eq!(
+        classify_windows_app("antigravity", "antigravity"),
+        Some(TrackedAppId::AntigravityDesktop)
+    );
+    assert_eq!(
+        classify_windows_app("quota-meme-studio", "settings — quota memes"),
+        None
+    );
+    assert_eq!(
+        classify_windows_app("windowsterminal", "claude — ~/project"),
+        Some(TrackedAppId::ClaudeCodeCli)
+    );
+    assert_eq!(
+        classify_windows_app("windowsterminal", "codex — ~/project"),
+        Some(TrackedAppId::CodexCli)
+    );
+    assert_eq!(
+        classify_windows_app("pwsh", "gemini cli"),
+        Some(TrackedAppId::GeminiCli)
+    );
+    assert_eq!(
+        classify_windows_app("windowsterminal", "agy — antigravity-cli"),
+        Some(TrackedAppId::AntigravityCli)
+    );
+    assert_eq!(classify_windows_app("notepad", "notes.txt"), None);
+}
+
+#[test]
+fn per_session_default_isolates_windows_pending_turns_poll_markers_cursors_and_resets() {
+    use quota_core::adapters::ide_ext::IdeExtAdapter;
+    use quota_core::adapters::TranscriptAdapter;
+    use quota_core::models::HyprlandWindowInfo;
+    use quota_core::watcher::resolve_window_for_candidate;
+
+    let data_dir = make_temp_dir("per-session-isolation");
+    let mut cfg = load_plugin_config(&data_dir);
+    assert_eq!(cfg.quota_scope, QuotaScope::PerSession);
+    assert_eq!(cfg.rain_scope, RainScope::CliWindow);
+
+    let brain = data_dir.join("brain");
+    let write_step = |conv: &str, step: u64, input: u64, output: u64, done: bool| -> PathBuf {
+        let p = brain
+            .join(conv)
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let entry = if done {
+            json!({
+                "step_index": step,
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon",
+                "input_tokens": input,
+                "output_tokens": output
+            })
+        } else {
+            json!({
+                "step_index": step,
+                "source": "MODEL",
+                "status": "DONE",
+                "model": "gemini-4-neon",
+                "input_tokens": input,
+                "output_tokens": output,
+                "tool_calls": [{"name": "read_file"}]
+            })
+        };
+        let mut existing = fs::read_to_string(&p).unwrap_or_default();
+        existing.push_str(&format!("{entry}\n"));
+        fs::write(&p, existing).unwrap();
+        p
+    };
+
+    // 1. Two independent CLI sessions each spend $1.50 (pho-viet = $2.20):
+    //    In default PerSession mode, NEITHER spawns a bowl (total per session = $1.50 < $2.20),
+    //    and Session A polling does NOT throttle Session B!
+    let p_a = write_step("win-alpha", 1, 100_000, 80_000, true);
+    let p_b = write_step("win-beta", 1, 100_000, 80_000, true);
+
+    let sent: RefCell<Vec<OverlayEvent>> = RefCell::new(Vec::new());
+    let sender = |ev: &OverlayEvent| {
+        sent.borrow_mut().push(ev.clone());
+        true
+    };
+    let win_a = || {
+        Some(HyprlandWindowInfo {
+            address: "0xwinA".to_string(),
+            app_id: Some(TrackedAppId::AntigravityCli),
+            ..Default::default()
+        })
+    };
+    let win_b = || {
+        Some(HyprlandWindowInfo {
+            address: "0xwinB".to_string(),
+            app_id: Some(TrackedAppId::AntigravityCli),
+            ..Default::default()
+        })
+    };
+
+    process_hook_event(
+        &AgyHookPayload {
+            hook_event_name: Some("PostInvocation".to_string()),
+            conversation_id: Some("win-alpha".to_string()),
+            transcript_path: Some(p_a.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        &ProcessHookDeps {
+            data_dir: Some(data_dir.clone()),
+            skip_overlay_spawn: true,
+            skip_quota_fetch: true,
+            overlay_sender: Some(&sender),
+            window_resolver: Some(&win_a),
+            enforce_poll_interval: true,
+            ..Default::default()
+        },
+    );
+    process_hook_event(
+        &AgyHookPayload {
+            hook_event_name: Some("PostInvocation".to_string()),
+            conversation_id: Some("win-beta".to_string()),
+            transcript_path: Some(p_b.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        &ProcessHookDeps {
+            data_dir: Some(data_dir.clone()),
+            skip_overlay_spawn: true,
+            skip_quota_fetch: true,
+            overlay_sender: Some(&sender),
+            window_resolver: Some(&win_b),
+            enforce_poll_interval: true,
+            ..Default::default()
+        },
+    );
+
+    // Both fired immediately (Session A did not throttle Session B), and both had spawn_count == 0
+    assert_eq!(sent.borrow().len(), 2);
+    for ev in sent.borrow().iter() {
+        match ev {
+            OverlayEvent::TurnDelta {
+                spawn_count,
+                total_spent_usd,
+                ..
+            } => {
+                assert_eq!(*spawn_count, 0);
+                assert_close(*total_spent_usd, 1.5, 1e-6);
+            }
+            other => panic!("expected TurnDelta, got {other:?}"),
+        }
+    }
+
+    // 2. Resetting ONLY win-alpha must keep win-beta intact AND recompute global totalSpentUSD ($1.50, not $3.00!)
+    let after_reset_a = reset_single_session_state("agy:win-alpha", &data_dir);
+    assert_close(after_reset_a.sessions["agy:win-alpha"].total_spent_usd, 0.0, 1e-6);
+    assert_close(after_reset_a.sessions["agy:win-beta"].total_spent_usd, 1.5, 1e-6);
+    assert_close(after_reset_a.total_spent_usd, 1.5, 1e-6);
+    assert_close(after_reset_a.cli_pools["antigravity-cli"].total_spent_usd, 1.5, 1e-6);
+
+    // 3. Interleaved pending_turns with inline_card_enabled = true never bleed across sessions
+    cfg.inline_card_enabled = true;
+    save_plugin_config(&cfg, &data_dir).unwrap();
+    let _ = write_step("win-alpha", 2, 100_000, 0, false); // $0.30 tool step on A
+    let _ = write_step("win-beta", 2, 200_000, 0, false); // $0.60 tool step on B
+    for (cid, path) in [("win-alpha", &p_a), ("win-beta", &p_b)] {
+        process_hook_event(
+            &AgyHookPayload {
+                hook_event_name: Some("PostInvocation".to_string()),
+                conversation_id: Some(cid.to_string()),
+                transcript_path: Some(path.to_string_lossy().into_owned()),
+                ..Default::default()
+            },
+            &ProcessHookDeps {
+                data_dir: Some(data_dir.clone()),
+                skip_overlay_spawn: true,
+                skip_quota_fetch: true,
+                overlay_sender: Some(&sender),
+                ..Default::default()
+            },
+        );
+    }
+    let _ = write_step("win-alpha", 3, 100_000, 0, true); // +$0.30 terminal step on A => $0.60 total turn on A
+    let out_a = process_hook_event(
+        &AgyHookPayload {
+            hook_event_name: Some("PostInvocation".to_string()),
+            conversation_id: Some("win-alpha".to_string()),
+            transcript_path: Some(p_a.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+        &ProcessHookDeps {
+            data_dir: Some(data_dir.clone()),
+            skip_overlay_spawn: true,
+            skip_quota_fetch: true,
+            overlay_sender: Some(&sender),
+            ..Default::default()
+        },
+    );
+    let md_a = out_a
+        .inject_steps
+        .as_ref()
+        .and_then(|s| s.first())
+        .and_then(|s| s.system_message.metadata.as_ref())
+        .and_then(|m| m.user_markdown.as_deref())
+        .expect("inline card for win-alpha");
+    assert!(md_a.contains("$0.60"), "win-alpha turn card should show $0.60, got: {md_a}");
+    let st_after_a = load_plugin_state(&data_dir);
+    assert!(st_after_a.pending_turns.contains_key("agy:win-beta"));
+
+    // 4. Watcher window resolution never hijacks another active agy window and matches claude windows by cwd
+    let windows = vec![
+        HyprlandWindowInfo {
+            address: "0xwinA".to_string(),
+            app_id: Some(TrackedAppId::AntigravityCli),
+            cwd: Some("/repo/a".to_string()),
+            ..Default::default()
+        },
+        HyprlandWindowInfo {
+            address: "0xwinB".to_string(),
+            app_id: Some(TrackedAppId::AntigravityCli),
+            cwd: Some("/repo/b".to_string()),
+            ..Default::default()
+        },
+        HyprlandWindowInfo {
+            address: "0xclaude1".to_string(),
+            app_id: Some(TrackedAppId::ClaudeCodeCli),
+            cwd: Some("/repo/one".to_string()),
+            ..Default::default()
+        },
+        HyprlandWindowInfo {
+            address: "0xclaude2".to_string(),
+            app_id: Some(TrackedAppId::ClaudeCodeCli),
+            cwd: Some("/repo/two".to_string()),
+            ..Default::default()
+        },
+    ];
+    // Existing agy:win-beta keeps 0xwinB; an unbound 3rd agy session gets None instead of stealing 0xwinA!
+    assert_eq!(
+        resolve_window_for_candidate("agy:win-beta", TrackedAppId::AntigravityCli, None, &windows, &st_after_a),
+        Some("0xwinB".to_string())
+    );
+    assert_eq!(
+        resolve_window_for_candidate("agy:win-gamma", TrackedAppId::AntigravityCli, None, &windows, &st_after_a),
+        None
+    );
+    // Claude windows match by cwd
+    assert_eq!(
+        resolve_window_for_candidate("claude:s2", TrackedAppId::ClaudeCodeCli, Some("/repo/two"), &windows, &st_after_a),
+        Some("0xclaude2".to_string())
+    );
+
+    // 5. Namespaced cursors isolate vscode-ext vs cursor-ext with identical task_id
+    let vs_file = data_dir.join("Code/User/globalStorage/saoudrizwan.claude-dev/tasks/task-42/ui_messages.json");
+    let cu_file = data_dir.join("Cursor/User/globalStorage/saoudrizwan.claude-dev/tasks/task-42/ui_messages.json");
+    fs::create_dir_all(vs_file.parent().unwrap()).unwrap();
+    fs::create_dir_all(cu_file.parent().unwrap()).unwrap();
+    let msg = json!([{"ts": 1733500000000i64, "say": "api_req_started", "text": "{\"tokensIn\":1000,\"tokensOut\":500,\"model\":\"claude-sonnet-4\"}"}]).to_string();
+    fs::write(&vs_file, &msg).unwrap();
+    fs::write(&cu_file, &msg).unwrap();
+    let adapter = IdeExtAdapter;
+    let r1 = adapter.read_turn_deltas(
+        &AdapterContext {
+            conversation_id: "task-42".to_string(),
+            transcript_path: vs_file.to_string_lossy().into_owned(),
+            model_name: None,
+            include_subagents: false,
+            cursor_prefix: Some("vscode-ext".to_string()),
+        },
+        &BTreeMap::new(),
+    );
+    assert_eq!(r1.deltas.len(), 1);
+    let r2 = adapter.read_turn_deltas(
+        &AdapterContext {
+            conversation_id: "task-42".to_string(),
+            transcript_path: cu_file.to_string_lossy().into_owned(),
+            model_name: None,
+            include_subagents: false,
+            cursor_prefix: Some("cursor-ext".to_string()),
+        },
+        &r1.updated_cursors,
+    );
+    assert_eq!(r2.deltas.len(), 1, "cursor-ext must not collide with vscode-ext cursor");
 
     let _ = fs::remove_dir_all(&data_dir);
 }

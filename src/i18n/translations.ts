@@ -17,7 +17,7 @@ export const ITEM_NAMES_BY_LANG: Record<LanguageCode, Record<DefaultItemId, stri
     'mercedes-benz': 'Xe Hơi Mercedes-Benz',
     'gta-6': 'Game GTA 6',
     'quan-huy': 'Quân Huy Liên Quân',
-    'valorant-rr': 'Valorant RR',
+    'valorant-vp': 'Valorant VP',
     robux: 'Robux Roblox',
     primogem: 'Nguyên Thạch Genshin',
     vbucks: 'V-Bucks Fortnite',
@@ -35,7 +35,7 @@ export const ITEM_NAMES_BY_LANG: Record<LanguageCode, Record<DefaultItemId, stri
     'mercedes-benz': 'Mercedes-Benz Car',
     'gta-6': 'GTA 6 Game',
     'quan-huy': 'AoV Vouchers (Quan Huy)',
-    'valorant-rr': 'Valorant RR',
+    'valorant-vp': 'Valorant VP',
     robux: 'Roblox Robux',
     primogem: 'Genshin Primogem',
     vbucks: 'Fortnite V-Bucks',
@@ -293,6 +293,10 @@ export interface StudioStrings {
   quotaScopePerCli: string;
   quotaScopePerSession: string;
   quotaScopeDesc: string;
+  rainScopeLabel: string;
+  rainScopeCliWindow: string;
+  rainScopeEverywhere: string;
+  rainScopeDesc: string;
   sessionsPooledTitle: string;
   sessionsIndividualTitle: string;
   sessionsViewPooledBtn: string;
@@ -570,9 +574,13 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailySummaryNotifDesc: 'Hiển thị tổng chi phí, token & số vật phẩm quy đổi cuối ngày theo giờ chọn.',
     dailySummaryTimeLabel: 'Giờ tổng kết',
     quotaScopeLabel: 'Phạm vi tính Quota',
-    quotaScopePerCli: 'Gộp chung theo CLI (Mặc định)',
-    quotaScopePerSession: 'Chi tiết từng phiên',
-    quotaScopeDesc: 'Gộp chung tất cả cửa sổ cùng một CLI (VD: Antigravity, Claude Code) vào một bộ đếm thống nhất.',
+    quotaScopePerCli: 'Gộp chung theo loại CLI',
+    quotaScopePerSession: 'Từng cửa sổ CLI riêng (Mặc định)',
+    quotaScopeDesc: 'Tính riêng token và phần dư cho từng cửa sổ/phiên CLI độc lập, hoặc gộp chung mọi cửa sổ cùng loại CLI.',
+    rainScopeLabel: 'Phạm vi hiển thị đồ rơi',
+    rainScopeCliWindow: 'Chỉ trong cửa sổ CLI riêng',
+    rainScopeEverywhere: 'Mọi màn hình (hiện thẳng)',
+    rainScopeDesc: 'Chọn chỉ thả đồ rơi gọn trong cửa sổ CLI tạo ra token, hoặc thả thẳng từ mép trên màn hình bạn đang xem khi bất kỳ CLI nào chốt món.',
     sessionsPooledTitle: 'Quota gộp chung theo CLI',
     sessionsIndividualTitle: 'Phiên AI riêng lẻ',
     sessionsViewPooledBtn: 'Gộp theo CLI',
@@ -848,9 +856,13 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailySummaryNotifDesc: 'Shows your daily spend, tokens & converted items at the scheduled time.',
     dailySummaryTimeLabel: 'Summary time',
     quotaScopeLabel: 'Quota Scope',
-    quotaScopePerCli: 'Pooled per CLI (Default)',
-    quotaScopePerSession: 'Per-session details',
-    quotaScopeDesc: 'Combines all windows of the same CLI (e.g., Antigravity, Claude Code) into a unified pool.',
+    quotaScopePerCli: 'Pooled per CLI type',
+    quotaScopePerSession: 'Per CLI window (Default)',
+    quotaScopeDesc: 'Track tokens independently per CLI window/session, or pool all windows of the same CLI type together.',
+    rainScopeLabel: 'Falling Item Display',
+    rainScopeCliWindow: 'CLI window only',
+    rainScopeEverywhere: 'All screens (everywhere)',
+    rainScopeDesc: 'Drop items only inside the active CLI window that earned them, or rain straight onto your current screen whenever any background CLI earns an item.',
     sessionsPooledTitle: 'Unified Per-CLI Quota Pools',
     sessionsIndividualTitle: 'Individual AI Sessions',
     sessionsViewPooledBtn: 'Per-CLI Pools',
@@ -875,7 +887,7 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
       `- Active item: ${curItem} | Theme: ${curTheme} | Sound bundle: ${curTimbre} | Always-show: ${curAlways} | Offline pricing: ${curOffline}`,
       '- Config file: ~/.config/quota-memes/config.json (Linux) or %APPDATA%\\quota-memes\\config.json (Windows)',
       '- Available CLI commands (changes sync live to ALL visible icons immediately):',
-      '  quota-meme item <pho-viet|mi-hao-hao|brass-bullet|rtx-5090|mercedes-benz|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-rr|robux|primogem|vbucks|pubg-uc>',
+      '  quota-meme item <pho-viet|mi-hao-hao|brass-bullet|rtx-5090|mercedes-benz|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-vp|robux|primogem|vbucks|pubg-uc>',
       '  quota-meme audio volume <0-100> | quota-meme audio bundle <list|water|wood-paper|arcade-8bit|minimal|create <name>|delete <id>>',
       '  quota-meme theme <light|dark> | quota-meme lang <vi|en> | quota-meme currency <usd|vnd>',
       '  quota-meme always-show <on|off> | quota-meme offline <on|off> | quota-meme fall <80-500|bottom>',
@@ -884,6 +896,7 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
       '  quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]',
       '  quota-meme quota-scope <per-cli|per-session> | quota-meme daily-reset <on|off> | quota-meme daily-summary <on|off|HH:MM>',
       '  quota-meme auto-sync <on|off> | quota-meme sync-interval <15-10080>',
+      '  quota-meme recalculate [--sync] [--no-transcripts] [--json]',
       '  quota-meme studio (opens native Settings window)',
       'Please apply the following customization for me:',
       '[Describe what you want to change here]',
@@ -896,7 +909,7 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
     `- Vật phẩm: ${curItem} | Giao diện: ${curTheme} | Gói âm thanh: ${curTimbre} | Luôn hiện icon: ${curAlways} | Giá ngoại tuyến: ${curOffline}`,
     '- Tệp cấu hình: ~/.config/quota-memes/config.json (Linux) hoặc %APPDATA%\\quota-memes\\config.json (Windows)',
     '- Các lệnh CLI có sẵn (mọi thay đổi tự động đồng bộ tức thì lên toàn bộ icon đang hiển thị):',
-    '  quota-meme item <pho-viet|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-rr|robux|primogem|vbucks|pubg-uc>',
+    '  quota-meme item <pho-viet|mi-hao-hao|brass-bullet|rtx-5090|mercedes-benz|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-vp|robux|primogem|vbucks|pubg-uc>',
     '  quota-meme audio volume <0-100> | quota-meme audio bundle <list|water|wood-paper|arcade-8bit|minimal|create <name>|delete <id>>',
     '  quota-meme theme <light|dark> | quota-meme lang <vi|en> | quota-meme currency <usd|vnd>',
     '  quota-meme always-show <on|off> | quota-meme offline <on|off> | quota-meme fall <80-500|bottom>',
@@ -905,6 +918,7 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
     '  quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]',
     '  quota-meme quota-scope <per-cli|per-session> | quota-meme daily-reset <on|off> | quota-meme daily-summary <on|off|HH:MM>',
     '  quota-meme auto-sync <on|off> | quota-meme sync-interval <15-10080>',
+    '  quota-meme recalculate [--sync] [--no-transcripts] [--json]',
     '  quota-meme studio (mở cửa sổ Cài đặt trực quan)',
     'Hãy thực hiện yêu cầu tùy chỉnh sau giúp tôi:',
     '[Nhập yêu cầu của bạn tại đây]',

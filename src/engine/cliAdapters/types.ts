@@ -97,6 +97,7 @@ export interface UsageQuotaSnapshot {
 }
 
 export type QuotaScope = 'per-cli' | 'per-session';
+export type RainScope = 'cli-window' | 'everywhere';
 
 export interface DailyBreakdownEntry {
   label?: string;
@@ -168,6 +169,7 @@ export interface PluginConfig {
   windowIconOffsets: Record<string, RelativeAnchor>;
   hiddenIcons: Record<string, string>;
   quotaScope?: QuotaScope;
+  rainScope?: RainScope;
   dailyResetOverlayAtMidnight?: boolean;
   dailySummaryEnabled?: boolean;
   dailySummaryHour?: number;
@@ -280,6 +282,8 @@ export type OverlayConfigSlice = Pick<
   | 'defaultIconAnchor'
   | 'windowIconOffsets'
   | 'hiddenIcons'
+  | 'quotaScope'
+  | 'rainScope'
   | 'components'
 >;
 

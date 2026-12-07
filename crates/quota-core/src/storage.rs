@@ -1,3 +1,4 @@
+use crate::accumulator::compute_live_item_metrics;
 use crate::daily::local_date_today;
 use crate::data::{
     clone_snapshot_models, default_items, DEFAULT_SELECTED_ITEM_ID, SNAPSHOT_UPDATED_AT,
@@ -5,7 +6,8 @@ use crate::data::{
 use crate::models::{
     AudioSettings, CatalogItem, ComponentVisibilityConfig, CurrencyCode, LanguageCode,
     ModelPricing, PluginConfig, PluginState, PriceSource, PricingRegistryId, ProviderName,
-    QuotaScope, RelativeAnchor, SessionBucket, ThemeMode, TrackedAppId, UiScale, DEFAULT_VND_RATE,
+    QuotaScope, RainScope, RelativeAnchor, SessionBucket, ThemeMode, TrackedAppId, UiScale,
+    DEFAULT_VND_RATE,
 };
 use crate::sound_bundles::normalize_audio_bundles;
 use chrono::Utc;
@@ -237,7 +239,8 @@ pub fn create_default_plugin_config() -> PluginConfig {
         window_icon_offsets: BTreeMap::new(),
         hidden_icons: BTreeMap::new(),
         components: create_default_components_config(),
-        quota_scope: QuotaScope::PerCli,
+        quota_scope: QuotaScope::PerSession,
+        rain_scope: RainScope::CliWindow,
         daily_reset_overlay_at_midnight: true,
         daily_summary_enabled: true,
         daily_summary_hour: 22,
@@ -263,6 +266,7 @@ pub fn create_default_plugin_state() -> PluginState {
         total_thinking_tokens: 0,
         cursors: BTreeMap::new(),
         pending_turn: None,
+        pending_turns: BTreeMap::new(),
         recent_turns: Vec::new(),
         sessions: BTreeMap::new(),
         cli_pools: BTreeMap::new(),
@@ -322,7 +326,7 @@ pub fn load_plugin_config(data_dir: &Path) -> PluginConfig {
             .map(|m| m.id.as_str())
             .collect();
 
-        let mut merged_list: Vec<ModelPricing> = defaults
+        let merged_list: Vec<ModelPricing> = defaults
             .pricing_models
             .iter()
             .map(|def_model| {
@@ -372,7 +376,10 @@ pub fn load_plugin_config(data_dir: &Path) -> PluginConfig {
     stored.daily_summary_hour = stored.daily_summary_hour.min(23);
     stored.daily_summary_minute = stored.daily_summary_minute.min(59);
 
-    // Migration 5: auto-migrate removed legacy default item IDs (e.g. 'coffee') to 'pho-viet'
+    // Migration 5: auto-migrate renamed/removed legacy default item IDs
+    if stored.selected_item_id == "valorant-rr" {
+        stored.selected_item_id = "valorant-vp".to_string();
+    }
     let all_items = get_all_catalog_items(data_dir);
     if !all_items.iter().any(|item| item.id == stored.selected_item_id) {
         stored.selected_item_id = DEFAULT_SELECTED_ITEM_ID.to_string();
@@ -580,40 +587,151 @@ pub fn get_active_catalog_item(config: &PluginConfig, data_dir: &Path) -> Catalo
         .unwrap_or_else(|| default_items().into_iter().next().unwrap())
 }
 
+fn round10(val: f64) -> f64 {
+    let factor = 1e10_f64;
+    let r = (val * factor).round() / factor;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+fn zero_bucket(bucket: &mut SessionBucket, now: &str) {
+    bucket.accumulated_usd = 0.0;
+    bucket.session_count = 0;
+    bucket.total_spent_usd = 0.0;
+    bucket.input_cost_usd = 0.0;
+    bucket.cache_write_cost_usd = 0.0;
+    bucket.cache_read_cost_usd = 0.0;
+    bucket.output_cost_usd = 0.0;
+    bucket.total_input_tokens = 0;
+    bucket.total_cache_write_tokens = 0;
+    bucket.total_cache_read_tokens = 0;
+    bucket.total_output_tokens = 0;
+    bucket.total_thinking_tokens = 0;
+    bucket.updated_at = now.to_string();
+}
+
+pub fn recompute_state_totals(state: &mut PluginState, item_price_usd: f64) {
+    let source_buckets: Vec<&SessionBucket> = if !state.sessions.is_empty() {
+        state.sessions.values().collect()
+    } else {
+        state.cli_pools.values().collect()
+    };
+
+    state.total_spent_usd = round10(
+        source_buckets
+            .iter()
+            .map(|b| b.total_spent_usd)
+            .sum::<f64>(),
+    );
+    state.total_input_cost_usd = round10(
+        source_buckets
+            .iter()
+            .map(|b| b.input_cost_usd)
+            .sum::<f64>(),
+    );
+    state.total_cache_write_cost_usd = round10(
+        source_buckets
+            .iter()
+            .map(|b| b.cache_write_cost_usd)
+            .sum::<f64>(),
+    );
+    state.total_cache_read_cost_usd = round10(
+        source_buckets
+            .iter()
+            .map(|b| b.cache_read_cost_usd)
+            .sum::<f64>(),
+    );
+    state.total_output_cost_usd = round10(
+        source_buckets
+            .iter()
+            .map(|b| b.output_cost_usd)
+            .sum::<f64>(),
+    );
+    state.total_input_tokens = source_buckets.iter().map(|b| b.total_input_tokens).sum();
+    state.total_cache_write_tokens = source_buckets
+        .iter()
+        .map(|b| b.total_cache_write_tokens)
+        .sum();
+    state.total_cache_read_tokens = source_buckets
+        .iter()
+        .map(|b| b.total_cache_read_tokens)
+        .sum();
+    state.total_output_tokens = source_buckets.iter().map(|b| b.total_output_tokens).sum();
+    state.total_thinking_tokens = source_buckets.iter().map(|b| b.total_thinking_tokens).sum();
+
+    let m = compute_live_item_metrics(state.total_spent_usd, item_price_usd);
+    state.session_count = m.count;
+    state.accumulated_usd = m.remainder_usd;
+}
+
 pub fn reset_single_session_state(session_key: &str, data_dir: &Path) -> PluginState {
+    let _lock = acquire_state_lock(data_dir);
+    let config = load_plugin_config(data_dir);
+    let active_item = get_active_catalog_item(&config, data_dir);
     let mut state = load_plugin_state(data_dir);
     let now = Utc::now().to_rfc3339();
-    let pool_key = session_key.strip_prefix("cli:").unwrap_or(session_key);
-    if let Some(pool) = state.cli_pools.get_mut(pool_key) {
-        pool.accumulated_usd = 0.0;
-        pool.session_count = 0;
-        pool.total_spent_usd = 0.0;
-        pool.input_cost_usd = 0.0;
-        pool.cache_write_cost_usd = 0.0;
-        pool.cache_read_cost_usd = 0.0;
-        pool.output_cost_usd = 0.0;
-        pool.total_input_tokens = 0;
-        pool.total_cache_write_tokens = 0;
-        pool.total_cache_read_tokens = 0;
-        pool.total_output_tokens = 0;
-        pool.total_thinking_tokens = 0;
-        pool.updated_at = now.clone();
+
+    let is_cli_pool_target = session_key.starts_with("cli:")
+        || (state.cli_pools.contains_key(session_key) && !state.sessions.contains_key(session_key));
+
+    if is_cli_pool_target {
+        let pool_key = session_key.strip_prefix("cli:").unwrap_or(session_key);
+        if let Some(pool) = state.cli_pools.get_mut(pool_key) {
+            zero_bucket(pool, &now);
+        }
+        for bucket in state.sessions.values_mut() {
+            if bucket.app_id.as_str() == pool_key {
+                zero_bucket(bucket, &now);
+            }
+        }
+    } else if let Some(target) = state.sessions.get_mut(session_key) {
+        let target_app = target.app_id;
+        zero_bucket(target, &now);
+
+        let pool_key = target_app.as_str().to_string();
+        let matching: Vec<&SessionBucket> = state
+            .sessions
+            .values()
+            .filter(|s| s.app_id == target_app)
+            .collect();
+        let next_total = round10(matching.iter().map(|s| s.total_spent_usd).sum::<f64>());
+        let next_in_cost = round10(matching.iter().map(|s| s.input_cost_usd).sum::<f64>());
+        let next_cw_cost = round10(
+            matching
+                .iter()
+                .map(|s| s.cache_write_cost_usd)
+                .sum::<f64>(),
+        );
+        let next_cr_cost = round10(matching.iter().map(|s| s.cache_read_cost_usd).sum::<f64>());
+        let next_out_cost = round10(matching.iter().map(|s| s.output_cost_usd).sum::<f64>());
+        let next_in_tok: u64 = matching.iter().map(|s| s.total_input_tokens).sum();
+        let next_cw_tok: u64 = matching.iter().map(|s| s.total_cache_write_tokens).sum();
+        let next_cr_tok: u64 = matching.iter().map(|s| s.total_cache_read_tokens).sum();
+        let next_out_tok: u64 = matching.iter().map(|s| s.total_output_tokens).sum();
+        let next_think_tok: u64 = matching.iter().map(|s| s.total_thinking_tokens).sum();
+        let pool_metrics = compute_live_item_metrics(next_total, active_item.price_usd);
+
+        if let Some(pool) = state.cli_pools.get_mut(&pool_key) {
+            pool.total_spent_usd = next_total;
+            pool.accumulated_usd = pool_metrics.remainder_usd;
+            pool.session_count = pool_metrics.count;
+            pool.input_cost_usd = next_in_cost;
+            pool.cache_write_cost_usd = next_cw_cost;
+            pool.cache_read_cost_usd = next_cr_cost;
+            pool.output_cost_usd = next_out_cost;
+            pool.total_input_tokens = next_in_tok;
+            pool.total_cache_write_tokens = next_cw_tok;
+            pool.total_cache_read_tokens = next_cr_tok;
+            pool.total_output_tokens = next_out_tok;
+            pool.total_thinking_tokens = next_think_tok;
+            pool.updated_at = now;
+        }
     }
-    if let Some(target) = state.sessions.get_mut(session_key) {
-        target.accumulated_usd = 0.0;
-        target.session_count = 0;
-        target.total_spent_usd = 0.0;
-        target.input_cost_usd = 0.0;
-        target.cache_write_cost_usd = 0.0;
-        target.cache_read_cost_usd = 0.0;
-        target.output_cost_usd = 0.0;
-        target.total_input_tokens = 0;
-        target.total_cache_write_tokens = 0;
-        target.total_cache_read_tokens = 0;
-        target.total_output_tokens = 0;
-        target.total_thinking_tokens = 0;
-        target.updated_at = now;
-    }
+
+    recompute_state_totals(&mut state, active_item.price_usd);
     let _ = save_plugin_state(&state, data_dir);
     state
 }
@@ -632,6 +750,32 @@ pub fn reset_session_state(data_dir: &Path) -> PluginState {
 }
 
 const POLL_MARKER_FILE: &str = ".last-poll-ts";
+const POLL_MARKER_DIR: &str = ".poll-ts";
+
+fn sanitize_poll_key(key: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in key.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let prefix: String = key
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(40)
+        .collect();
+    let trimmed = prefix.trim_matches('_');
+    if trimmed.is_empty() {
+        format!("k_{hash:016x}")
+    } else {
+        format!("{trimmed}_{hash:016x}")
+    }
+}
 
 /// Records that a background or hook token measurement scan just ran without rewriting `state.json`.
 pub fn touch_poll_marker(data_dir: &Path) {
@@ -643,6 +787,19 @@ pub fn touch_poll_marker(data_dir: &Path) {
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let _ = fs::write(data_dir.join(POLL_MARKER_FILE), now_ms.to_string());
+}
+
+/// Records a per-session poll timestamp so one CLI window never throttles another.
+pub fn touch_poll_marker_for(data_dir: &Path, key: &str) {
+    let dir = data_dir.join(POLL_MARKER_DIR);
+    if !dir.exists() {
+        let _ = fs::create_dir_all(&dir);
+    }
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let _ = fs::write(dir.join(sanitize_poll_key(key)), now_ms.to_string());
 }
 
 /// Returns how long ago the most recent token poll or state write occurred.
@@ -660,4 +817,11 @@ pub fn last_poll_elapsed(data_dir: &Path) -> Option<Duration> {
         (None, None) => None,
     }?;
     latest.elapsed().ok()
+}
+
+/// Returns how long ago the most recent poll occurred for a specific session key.
+pub fn last_poll_elapsed_for(data_dir: &Path, key: &str) -> Option<Duration> {
+    let path = data_dir.join(POLL_MARKER_DIR).join(sanitize_poll_key(key));
+    let modified = fs::metadata(path).ok().and_then(|m| m.modified().ok())?;
+    modified.elapsed().ok()
 }

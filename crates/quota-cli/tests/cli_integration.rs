@@ -534,10 +534,17 @@ fn shared_per_cli_pool_and_daily_summary_and_heatmaps() {
     assert_eq!(agy_pool["totalCacheReadTokens"], 50_000);
     assert_eq!(agy_pool["totalOutputTokens"], 30_000);
 
-    // Human-readable status shows CLI Pool line
+    // Verify default quotaScope is per-session and rainScope is cli-window
+    let init_cfg = &status["config"];
+    assert_eq!(init_cfg["quotaScope"], "per-session");
+    assert_eq!(init_cfg["rainScope"], "cli-window");
+
+    // Human-readable status shows Scope & Rain
     let status_human = env.cmd(&["status", "--no-quota"]);
     assert!(status_human.status.success());
-    assert!(String::from_utf8_lossy(&status_human.stdout).contains("antigravity-cli"));
+    let status_out = String::from_utf8_lossy(&status_human.stdout);
+    assert!(status_out.contains("per-session"));
+    assert!(status_out.contains("cli-window"));
 
     // Verify quota-meme daily --json exact schema & combined totals + lossless conversion
     let daily_out = env.cmd(&["daily", "--json"]);
@@ -580,20 +587,38 @@ fn shared_per_cli_pool_and_daily_summary_and_heatmaps() {
     assert!(year_str.contains("· ░ ▒ ▓ █"));
     assert!(year_str.contains('█'));
 
-    // Verify quota-scope, daily-reset, daily-summary commands
+    // Verify quota-scope, rain-scope, daily-reset, daily-summary commands
     assert!(env
-        .cmd(&["quota-scope", "per-session"])
+        .cmd(&["quota-scope", "per-cli"])
+        .status
+        .success());
+    assert!(env
+        .cmd(&["rain-scope", "everywhere"])
         .status
         .success());
     assert!(env.cmd(&["daily-reset", "off"]).status.success());
     assert!(env.cmd(&["daily-summary", "21:30"]).status.success());
 
     let cfg = &env.status_json()["config"];
-    assert_eq!(cfg["quotaScope"], "per-session");
+    assert_eq!(cfg["quotaScope"], "per-cli");
+    assert_eq!(cfg["rainScope"], "everywhere");
     assert_eq!(cfg["dailyResetOverlayAtMidnight"], false);
     assert_eq!(cfg["dailySummaryEnabled"], true);
     assert_eq!(cfg["dailySummaryHour"], 21);
     assert_eq!(cfg["dailySummaryMinute"], 30);
+
+    // Human-readable status in per-cli mode shows CLI Pool line
+    let status_per_cli = env.cmd(&["status", "--no-quota"]);
+    assert!(status_per_cli.status.success());
+    assert!(String::from_utf8_lossy(&status_per_cli.stdout).contains("antigravity-cli"));
+
+    // rain-scope with no args prints current mode; switch back to cli-window & reject invalid
+    let rs_show = env.cmd(&["rain-scope"]);
+    assert!(rs_show.status.success());
+    assert!(String::from_utf8_lossy(&rs_show.stdout).contains("everywhere"));
+    assert!(env.cmd(&["rain-scope", "cli-window"]).status.success());
+    assert_eq!(env.status_json()["config"]["rainScope"], "cli-window");
+    assert!(!env.cmd(&["rain-scope", "invalid"]).status.success());
 
     // Toggle daily-summary off & reject invalid inputs
     assert!(env.cmd(&["daily-summary", "off"]).status.success());
@@ -654,9 +679,53 @@ fn recalculate_command_reprices_state_and_preserves_cursors() {
         (rec_json["summary"]["newTotalSpentUSD"].as_f64().unwrap() - 1.5625).abs() < 1e-6
     );
     assert_eq!(rec_json["summary"]["itemCountAfter"], 7); // floor(1.5625 / 0.20) = 7
-    assert_eq!(rec_json["state"]["cursors"][conv_id], serde_json::json!([1]));
+    assert_eq!(
+        rec_json["state"]["cursors"][format!("antigravity-cli:{conv_id}")],
+        serde_json::json!([1])
+    );
     assert!((rec_json["state"]["totalInputCostUSD"].as_f64().unwrap() - 0.5).abs() < 1e-6);
     assert!((rec_json["state"]["totalCacheWriteCostUSD"].as_f64().unwrap() - 0.3125).abs() < 1e-6);
     assert!((rec_json["state"]["totalCacheReadCostUSD"].as_f64().unwrap() - 0.25).abs() < 1e-6);
     assert!((rec_json["state"]["totalOutputCostUSD"].as_f64().unwrap() - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn english_locale_outputs_for_status_item_daily_and_recalculate() {
+    let env = TestEnv::new("en_locale");
+    assert!(env.cmd(&["lang", "en"]).status.success());
+
+    let status_out = env.cmd(&["status", "--no-quota"]);
+    assert!(status_out.status.success());
+    let status_str = String::from_utf8_lossy(&status_out.stdout);
+    assert!(status_str.contains("QUOTA MEMES"), "got: {status_str}");
+    assert!(status_str.contains("Vietnamese Pho Bowl"), "got: {status_str}");
+    assert!(status_str.contains("Summary:"), "got: {status_str}");
+    assert!(status_str.contains("Display:"), "got: {status_str}");
+    assert!(!status_str.contains("XƯỞNG QUOTA"), "got: {status_str}");
+
+    let list_out = env.cmd(&["item", "list"]);
+    assert!(list_out.status.success());
+    let list_str = String::from_utf8_lossy(&list_out.stdout);
+    assert!(list_str.contains("Vietnamese Pho Bowl"), "got: {list_str}");
+    assert!(list_str.contains("Hao Hao Noodles"), "got: {list_str}");
+
+    let switch_out = env.cmd(&["item", "Hao Hao Noodles"]);
+    assert!(switch_out.status.success());
+    let switch_str = String::from_utf8_lossy(&switch_out.stdout);
+    assert!(
+        switch_str.contains("Selected item: Hao Hao Noodles"),
+        "got: {switch_str}"
+    );
+    assert_eq!(env.status_json()["config"]["selectedItemId"], "mi-hao-hao");
+
+    let daily_out = env.cmd(&["daily", "today"]);
+    assert!(daily_out.status.success());
+    let daily_str = String::from_utf8_lossy(&daily_out.stdout);
+    assert!(daily_str.contains("DAILY SUMMARY"), "got: {daily_str}");
+    assert!(daily_str.contains("Hao Hao Noodles"), "got: {daily_str}");
+
+    let rec_out = env.cmd(&["recalculate", "--no-transcripts", "--json"]);
+    assert!(rec_out.status.success());
+    let rec_json: Value = serde_json::from_slice(&rec_out.stdout).expect("valid recalculate JSON");
+    assert_eq!(rec_json["summary"]["itemName"], "Hao Hao Noodles");
 }

@@ -15,8 +15,8 @@ use crate::pricing_math::{
 };
 use crate::storage::{
     acquire_state_lock, get_active_catalog_item, get_data_dir, get_or_create_cli_pool,
-    get_or_create_session_bucket, last_poll_elapsed, load_plugin_config, load_plugin_state,
-    save_plugin_state, touch_poll_marker, SessionBucketMeta,
+    get_or_create_session_bucket, last_poll_elapsed_for, load_plugin_config, load_plugin_state,
+    save_plugin_state, touch_poll_marker_for, SessionBucketMeta,
 };
 use crate::usage_quota::format_quota_summary_line;
 use crate::window_matcher::resolve_hyprland_window_for_pid;
@@ -132,6 +132,31 @@ pub struct ProcessHookDeps<'a> {
     pub enforce_poll_interval: bool,
 }
 
+fn infer_app_and_prefix(transcript_path: &str) -> (TrackedAppId, &'static str) {
+    let norm = transcript_path.replace('\\', "/");
+    if norm.contains("/.claude/") || norm.contains(".claude/") {
+        return (TrackedAppId::ClaudeCodeCli, "claude");
+    }
+    if norm.contains("/.codex/") || norm.contains(".codex/") {
+        return (TrackedAppId::CodexCli, "codex");
+    }
+    if norm.contains("/.gemini/tmp/") || norm.contains(".gemini/tmp/") {
+        return (TrackedAppId::GeminiCli, "gemini-cli");
+    }
+    if norm.contains("/.gemini/antigravity/") || norm.contains("/.gemini/antigravity-ide/") {
+        return (TrackedAppId::AntigravityDesktop, "agy-desktop");
+    }
+    if norm.ends_with("ui_messages.json")
+        && (norm.contains("saoudrizwan.claude-dev") || norm.contains("rooveterinaryinc.roo-cline"))
+    {
+        if norm.contains("/Cursor/") {
+            return (TrackedAppId::CursorExt, "cursor-ext");
+        }
+        return (TrackedAppId::VscodeExt, "vscode-ext");
+    }
+    (TrackedAppId::AntigravityCli, "agy")
+}
+
 pub fn process_hook_event(
     payload: &AgyHookPayload,
     deps: &ProcessHookDeps<'_>,
@@ -143,12 +168,21 @@ pub fn process_hook_event(
         .unwrap_or("PostInvocation");
     let config = load_plugin_config(&data_dir);
 
+    let conversation_id = payload
+        .conversation_id
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("main");
+    let transcript_path = payload.transcript_path.as_deref().unwrap_or("");
+    let (app_id, key_prefix) = infer_app_and_prefix(transcript_path);
+    let session_key = format!("{}:{}", key_prefix, conversation_id);
+
     if deps.enforce_poll_interval
         && event_name == "PostInvocation"
         && !config.inline_card_enabled
     {
         let interval = Duration::from_secs(config.token_poll_interval_seconds.clamp(5, 3600));
-        if last_poll_elapsed(&data_dir)
+        if last_poll_elapsed_for(&data_dir, &session_key)
             .map(|el| el < interval)
             .unwrap_or(false)
         {
@@ -186,14 +220,6 @@ pub fn process_hook_event(
         }
     }
 
-    let conversation_id = payload
-        .conversation_id
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("main");
-    let session_key = format!("agy:{}", conversation_id);
-    let app_id = TrackedAppId::AntigravityCli;
-
     let win_info = if let Some(resolver) = deps.window_resolver {
         resolver()
     } else {
@@ -202,7 +228,7 @@ pub fn process_hook_event(
     let window_address = win_info.as_ref().map(|w| w.address.clone());
 
     let short_id: String = conversation_id.chars().take(8).collect();
-    let session_label = format!("agy · {}", short_id);
+    let session_label = format!("{} · {}", key_prefix, short_id);
     let session_changed = match state.sessions.get(&session_key) {
         None => true,
         Some(existing) => {
@@ -291,7 +317,6 @@ pub fn process_hook_event(
         return HookOutputPayload::default();
     }
 
-    let transcript_path = payload.transcript_path.as_deref().unwrap_or("");
     if transcript_path.is_empty() {
         return HookOutputPayload::default();
     }
@@ -301,6 +326,7 @@ pub fn process_hook_event(
         transcript_path: transcript_path.to_string(),
         model_name: payload.model_name.clone(),
         include_subagents: config.include_subagents,
+        cursor_prefix: Some(app_id.as_str().to_string()),
     };
     let adapter = select_adapter(&adapter_ctx);
     let read_result = adapter.read_turn_deltas(&adapter_ctx, &state.cursors);
@@ -508,9 +534,18 @@ pub fn process_hook_event(
         recorded_turns.truncate(MAX_RECENT_TURNS);
         state.recent_turns = recorded_turns;
 
-        let prev_pending = match &state.pending_turn {
-            Some(p) if p.conversation_id == conversation_id => p.clone(),
-            _ => PendingTurnState {
+        let prev_pending = state
+            .pending_turns
+            .get(&session_key)
+            .cloned()
+            .or_else(|| {
+                state
+                    .pending_turn
+                    .as_ref()
+                    .filter(|p| p.conversation_id == conversation_id)
+                    .cloned()
+            })
+            .unwrap_or_else(|| PendingTurnState {
                 conversation_id: conversation_id.to_string(),
                 uncached_input_tokens: 0,
                 cache_write_tokens: 0,
@@ -526,30 +561,40 @@ pub fn process_hook_event(
                 model: latest_model.clone(),
                 provenance_label: latest_provenance.clone(),
                 spawned_in_turn: 0,
-            },
-        };
+            });
+        if state
+            .pending_turn
+            .as_ref()
+            .map(|p| p.conversation_id == conversation_id)
+            .unwrap_or(false)
+        {
+            state.pending_turn = None;
+        }
 
-        state.pending_turn = Some(PendingTurnState {
-            conversation_id: prev_pending.conversation_id,
-            uncached_input_tokens: prev_pending.uncached_input_tokens + delta_input,
-            cache_write_tokens: prev_pending.cache_write_tokens + delta_cache_write,
-            cache_read_tokens: prev_pending.cache_read_tokens + delta_cache_read,
-            output_tokens: prev_pending.output_tokens + delta_output,
-            thinking_tokens: prev_pending.thinking_tokens + delta_thinking,
-            input_cost_usd: round10(prev_pending.input_cost_usd + delta_input_cost_usd),
-            cache_write_cost_usd: round10(
-                prev_pending.cache_write_cost_usd + delta_cache_write_cost_usd,
-            ),
-            cache_read_cost_usd: round10(
-                prev_pending.cache_read_cost_usd + delta_cache_read_cost_usd,
-            ),
-            output_cost_usd: round10(prev_pending.output_cost_usd + delta_output_cost_usd),
-            cost_usd: round10(prev_pending.cost_usd + delta_cost_usd),
-            subagent_step_count: prev_pending.subagent_step_count + subagent_step_count,
-            model: latest_model.clone(),
-            provenance_label: latest_provenance.clone(),
-            spawned_in_turn: prev_pending.spawned_in_turn + active_spawn_count,
-        });
+        state.pending_turns.insert(
+            session_key.clone(),
+            PendingTurnState {
+                conversation_id: prev_pending.conversation_id,
+                uncached_input_tokens: prev_pending.uncached_input_tokens + delta_input,
+                cache_write_tokens: prev_pending.cache_write_tokens + delta_cache_write,
+                cache_read_tokens: prev_pending.cache_read_tokens + delta_cache_read,
+                output_tokens: prev_pending.output_tokens + delta_output,
+                thinking_tokens: prev_pending.thinking_tokens + delta_thinking,
+                input_cost_usd: round10(prev_pending.input_cost_usd + delta_input_cost_usd),
+                cache_write_cost_usd: round10(
+                    prev_pending.cache_write_cost_usd + delta_cache_write_cost_usd,
+                ),
+                cache_read_cost_usd: round10(
+                    prev_pending.cache_read_cost_usd + delta_cache_read_cost_usd,
+                ),
+                output_cost_usd: round10(prev_pending.output_cost_usd + delta_output_cost_usd),
+                cost_usd: round10(prev_pending.cost_usd + delta_cost_usd),
+                subagent_step_count: prev_pending.subagent_step_count + subagent_step_count,
+                model: latest_model.clone(),
+                provenance_label: latest_provenance.clone(),
+                spawned_in_turn: prev_pending.spawned_in_turn + active_spawn_count,
+            },
+        );
     }
 
     let mut quota = state.last_quota_snapshot.clone();
@@ -575,9 +620,11 @@ pub fn process_hook_event(
     let delta_tokens =
         delta_input + delta_cache_write + delta_cache_read + delta_output + delta_thinking;
 
+    let session_bucket_snap = state.sessions.get(&session_key).cloned();
+    let cli_pool_snap = state.cli_pools.get(&cli_pool_key).cloned();
     let active_bucket = match config.quota_scope {
-        QuotaScope::PerCli => state.cli_pools.get(&cli_pool_key).cloned().unwrap_or_default(),
-        QuotaScope::PerSession => state.sessions.get(&session_key).cloned().unwrap_or_default(),
+        QuotaScope::PerCli => cli_pool_snap.clone().unwrap_or_default(),
+        QuotaScope::PerSession => session_bucket_snap.clone().unwrap_or_default(),
     };
 
     if delta_tokens > 0 || active_spawn_count > 0 {
@@ -595,6 +642,8 @@ pub fn process_hook_event(
             session_count: active_bucket.session_count,
             total_spent_usd: active_bucket.total_spent_usd,
             fill_ratio: active_fill_ratio,
+            session_bucket: session_bucket_snap,
+            cli_pool_bucket: cli_pool_snap,
             item: active_item.clone(),
             quota: quota.clone(),
             config: build_overlay_config_slice(&config),
@@ -607,7 +656,8 @@ pub fn process_hook_event(
         && config.inline_card_enabled
         && read_result.is_terminal_turn
     {
-        if let Some(pending) = state.pending_turn.clone() {
+        if let Some(pending) = state.pending_turns.remove(&session_key) {
+            state_dirty = true;
             if pending.cost_usd > 0.0 {
                 let fill_ratio = if active_item.price_usd > 0.0 {
                     (active_bucket.accumulated_usd / active_item.price_usd).clamp(0.0, 0.999999)
@@ -634,8 +684,6 @@ pub fn process_hook_event(
                     vnd_rate: config.vnd_rate,
                     quota,
                 });
-                state.pending_turn = None;
-                state_dirty = true;
                 output = HookOutputPayload {
                     inject_steps: Some(vec![HookInjectStep {
                         system_message: HookSystemMessageInner {
@@ -648,11 +696,11 @@ pub fn process_hook_event(
                 };
             }
         }
-    } else if read_result.is_terminal_turn && state.pending_turn.take().is_some() {
+    } else if read_result.is_terminal_turn && state.pending_turns.remove(&session_key).is_some() {
         state_dirty = true;
     }
 
-    touch_poll_marker(&data_dir);
+    touch_poll_marker_for(&data_dir, &session_key);
     if state_dirty {
         let _ = save_plugin_state(&state, &data_dir);
     }

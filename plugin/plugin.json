@@ -2,5 +2,5 @@
   "name": "quota-memes",
   "displayName": "Xưởng Quy Đổi Token",
   "version": "1.1.0",
-  "description": "Đọc số token thực tế trên phiên Antigravity CLI, quy đổi thành vật phẩm đời thực qua thẻ inline CLI, Native Wayland/Hyprland HUD Overlay, mưa vật lý 2D và âm thanh xúc giác."
+  "description": "Đọc số token thực tế trên các phiên AI CLI & Desktop (Antigravity, Claude Code, Codex, Gemini, VS Code/Cursor), tính chi phí tách 4 bậc Input/Cache/Output, quy đổi thành vật phẩm đời thực qua thẻ inline CLI, Native HUD Overlay đa nền tảng (Linux Wayland/Hyprland & Windows 10/11), lịch heatmap hằng ngày, mưa vật lý 2D và âm thanh xúc giác."
 }

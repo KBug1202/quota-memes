@@ -42,6 +42,7 @@ pub fn slim_state_for_studio(
     state.cursors.clear();
     state.recent_turns.clear();
     state.pending_turn = None;
+    state.pending_turns.clear();
     state.window_to_session.clear();
 
     if state.sessions.len() > STUDIO_MAX_SESSIONS {
@@ -225,13 +226,14 @@ fn send_config_updated_ipc(
 ) {
     let cfg = load_plugin_config(data_dir);
     let item = get_active_catalog_item(&cfg, data_dir);
+    let state = load_plugin_state(data_dir);
     let slice = build_overlay_config_slice(&cfg);
     if let Ok(cfg_val) = serde_json::to_value(&slice) {
         let ev = OverlayEvent::ConfigUpdated {
             config: cfg_val,
             item,
             custom_items: custom_items_opt,
-            state: None,
+            state: Some(state),
         };
         let _ = send_overlay_event(&ev, endpoint_override, 300);
     }

@@ -93,7 +93,7 @@ export type DefaultItemId =
   | 'mercedes-benz'
   | 'gta-6'
   | 'quan-huy'
-  | 'valorant-rr'
+  | 'valorant-vp'
   | 'robux'
   | 'primogem'
   | 'vbucks'

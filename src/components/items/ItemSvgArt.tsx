@@ -12,7 +12,7 @@ const VALID_DEFAULT_IDS = new Set<DefaultItemId>([
   'mercedes-benz',
   'gta-6',
   'quan-huy',
-  'valorant-rr',
+  'valorant-vp',
   'robux',
   'primogem',
   'vbucks',

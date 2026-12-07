@@ -6,9 +6,14 @@ import type {
 
 const CLI_DISPLAY_LABELS: Record<string, string> = {
   'antigravity-cli': 'Antigravity CLI',
+  'antigravity-desktop': 'Antigravity Desktop',
+  'claude-code-cli': 'Claude Code',
   'claude-code': 'Claude Code',
+  'codex-cli': 'OpenAI Codex',
   codex: 'OpenAI Codex',
   'gemini-cli': 'Gemini CLI',
+  'vscode-ext': 'VS Code (Cline/Roo)',
+  'cursor-ext': 'Cursor (Cline/Roo)',
   cline: 'Cline',
   'roo-code': 'Roo Code',
 };

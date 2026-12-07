@@ -82,11 +82,18 @@ export function usdToVnd(usd: number, vndRate: number = DEFAULT_VND_RATE): numbe
 export function formatUsd(usd: number): string {
   const safeUsd = nonNegativeFinite(usd);
   if (safeUsd === 0) return '$0.00';
-  if (safeUsd >= 0.01) {
+  if (safeUsd >= 0.1) {
     return `$${safeUsd.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
+  }
+  if (safeUsd >= 0.01) {
+    const roundedCents = Math.round(safeUsd * 100) / 100;
+    if (Math.abs(safeUsd - roundedCents) < 5e-5) {
+      return `$${roundedCents.toFixed(2)}`;
+    }
+    return `$${safeUsd.toFixed(4)}`;
   }
   if (safeUsd >= 0.0001) {
     return `$${safeUsd.toFixed(4)}`;

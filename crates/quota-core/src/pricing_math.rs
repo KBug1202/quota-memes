@@ -102,12 +102,19 @@ pub fn format_usd(usd: f64) -> String {
     if safe_usd == 0.0 {
         return "$0.00".to_string();
     }
-    if safe_usd >= 0.01 {
+    if safe_usd >= 0.1 {
         let fixed = format!("{:.2}", safe_usd);
         if let Some((int_part, frac_part)) = fixed.split_once('.') {
             return format!("${}.{}", group_digits(int_part, ','), frac_part);
         }
         return format!("${}", fixed);
+    }
+    if safe_usd >= 0.01 {
+        let rounded_cents = (safe_usd * 100.0).round() / 100.0;
+        if (safe_usd - rounded_cents).abs() < 5e-5 {
+            return format!("${:.2}", rounded_cents);
+        }
+        return format!("${:.4}", safe_usd);
     }
     if safe_usd >= 0.0001 {
         return format!("${:.4}", safe_usd);

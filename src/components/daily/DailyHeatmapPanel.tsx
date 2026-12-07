@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CloudRain,
   Coins,
   Cpu,
   Flame,
@@ -20,6 +21,7 @@ import type {
   DailyUsageRecord,
   PluginConfig,
   QuotaScope,
+  RainScope,
 } from '../../engine/cliAdapters/types';
 import { computeLiveItemMetrics } from '../../engine/accumulator';
 import { resolveCliModelPricing } from '../../engine/cliModelMapper';
@@ -346,7 +348,8 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
     };
   }, [config.modelOverrides, config.pricingModels, focusedRecord, sortedModelEntries]);
 
-  const currentScope: QuotaScope = config.quotaScope ?? 'per-cli';
+  const currentScope: QuotaScope = config.quotaScope ?? 'per-session';
+  const currentRainScope: RainScope = config.rainScope ?? 'cli-window';
   const summaryHour = config.dailySummaryHour ?? 22;
   const summaryMinute = config.dailySummaryMinute ?? 0;
   const tokenPollInterval = config.tokenPollIntervalSeconds ?? 30;
@@ -952,15 +955,7 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                   {t.quotaScopeLabel}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant={currentScope === 'per-cli' ? 'gold' : 'paper'}
-                  size="sm"
-                  data-testid="quota-scope-per-cli"
-                  onClick={() => onUpdateConfig({ quotaScope: 'per-cli' })}
-                >
-                  {t.quotaScopePerCli}
-                </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   variant={currentScope === 'per-session' ? 'gold' : 'paper'}
                   size="sm"
@@ -969,10 +964,51 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                 >
                   {t.quotaScopePerSession}
                 </Button>
+                <Button
+                  variant={currentScope === 'per-cli' ? 'gold' : 'paper'}
+                  size="sm"
+                  data-testid="quota-scope-per-cli"
+                  onClick={() => onUpdateConfig({ quotaScope: 'per-cli' })}
+                >
+                  {t.quotaScopePerCli}
+                </Button>
               </div>
             </div>
             <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
               {t.quotaScopeDesc}
+            </p>
+          </div>
+
+          {/* Rain Display Scope Toggle */}
+          <div className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <CloudRain size={14} strokeWidth={2.2} className="text-[var(--gold-text)]" />
+                <span className="text-xs font-extrabold text-[var(--ink-primary)]">
+                  {t.rainScopeLabel}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  variant={currentRainScope === 'cli-window' ? 'gold' : 'paper'}
+                  size="sm"
+                  data-testid="rain-scope-cli-window"
+                  onClick={() => onUpdateConfig({ rainScope: 'cli-window' })}
+                >
+                  {t.rainScopeCliWindow}
+                </Button>
+                <Button
+                  variant={currentRainScope === 'everywhere' ? 'gold' : 'paper'}
+                  size="sm"
+                  data-testid="rain-scope-everywhere"
+                  onClick={() => onUpdateConfig({ rainScope: 'everywhere' })}
+                >
+                  {t.rainScopeEverywhere}
+                </Button>
+              </div>
+            </div>
+            <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+              {t.rainScopeDesc}
             </p>
           </div>
 

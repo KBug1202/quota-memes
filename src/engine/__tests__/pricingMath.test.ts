@@ -43,7 +43,17 @@ describe('pricingMath', () => {
     expect(usdToVnd(2, DEFAULT_VND_RATE)).toBe(50_900);
     expect(formatMoney(1.5, 'USD', DEFAULT_VND_RATE)).toBe('$1.50');
     expect(formatMoney(0.0042, 'USD', DEFAULT_VND_RATE)).toBe('$0.0042');
+    expect(formatMoney(0.01, 'USD', DEFAULT_VND_RATE)).toBe('$0.01');
+    expect(formatMoney(0.05, 'USD', DEFAULT_VND_RATE)).toBe('$0.05');
+    expect(formatMoney(0.1, 'USD', DEFAULT_VND_RATE)).toBe('$0.10');
+    expect(formatMoney(0.0105, 'USD', DEFAULT_VND_RATE)).toBe('$0.0105');
+    expect(formatMoney(0.0112, 'USD', DEFAULT_VND_RATE)).toBe('$0.0112');
+    expect(formatMoney(0.0125, 'USD', DEFAULT_VND_RATE)).toBe('$0.0125');
+    expect(formatMoney(0.0165, 'USD', DEFAULT_VND_RATE)).toBe('$0.0165');
+    expect(formatMoney(0.0196, 'USD', DEFAULT_VND_RATE)).toBe('$0.0196');
     expect(formatMoney(1, 'VND', 25_450)).toBe('25.450₫');
+    expect(formatMoney(0.0196, 'VND', 25_450)).toBe('499₫');
+    expect(formatMoney(0.0165, 'VND', 25_450)).toBe('420₫');
     expect(formatMoney(0, 'USD', DEFAULT_VND_RATE)).toBe('$0.00');
     expect(formatMoney(0, 'VND', DEFAULT_VND_RATE)).toBe('0₫');
   });

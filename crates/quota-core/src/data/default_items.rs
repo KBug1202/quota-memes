@@ -29,12 +29,12 @@ pub fn default_items() -> Vec<CatalogItem> {
         item("mercedes-benz", "Xe Hơi Mercedes-Benz", 65_000.0, ItemCategory::Lifestyle),
         // Gaming & Online Currencies
         item("gta-6", "Game GTA 6", 79.99, ItemCategory::Gaming),
-        item("quan-huy", "Quân Huy Liên Quân", 0.4, ItemCategory::Gaming),
-        item("valorant-rr", "Valorant RR", 1.0, ItemCategory::Gaming),
-        item("robux", "Robux Roblox", 0.99, ItemCategory::Gaming),
-        item("primogem", "Nguyên Thạch Genshin", 0.99, ItemCategory::Gaming),
-        item("vbucks", "V-Bucks Fortnite", 0.9, ItemCategory::Gaming),
-        item("pubg-uc", "UC PUBG Mobile", 0.99, ItemCategory::Gaming),
+        item("quan-huy", "Quân Huy Liên Quân", 0.0196, ItemCategory::Gaming),
+        item("valorant-vp", "Valorant VP", 0.0105, ItemCategory::Gaming),
+        item("robux", "Robux Roblox", 0.0125, ItemCategory::Gaming),
+        item("primogem", "Nguyên Thạch Genshin", 0.0165, ItemCategory::Gaming),
+        item("vbucks", "V-Bucks Fortnite", 0.0112, ItemCategory::Gaming),
+        item("pubg-uc", "UC PUBG Mobile", 0.0165, ItemCategory::Gaming),
         // Vietnamese Food
         item("pho-viet", "Bát Phở Việt Nam", 2.2, ItemCategory::Food),
         item("mi-hao-hao", "Mì Tôm Hảo Hảo", 0.2, ItemCategory::Food),

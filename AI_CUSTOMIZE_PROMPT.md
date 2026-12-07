@@ -19,7 +19,7 @@ Thông tin hệ thống:
 
 Các lệnh điều khiển có sẵn:
 1. Vật phẩm (16 ảnh cắt nền thực tế mặc định, quy đổi +N không mất khi đổi món):
-   quota-meme item <pho-viet|mi-hao-hao|brass-bullet|rtx-5090|mercedes-benz|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-rr|robux|primogem|vbucks|pubg-uc>
+   quota-meme item <pho-viet|mi-hao-hao|brass-bullet|rtx-5090|mercedes-benz|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-vp|robux|primogem|vbucks|pubg-uc>
 2. Âm thanh (Sound Bundles cô lập hoàn toàn, mặc định là gói Nước 'water', mặc định tắt âm tiến độ & chốt rơi):
    quota-meme audio volume <0-100>
    quota-meme audio progress <on|off>
@@ -47,6 +47,7 @@ Các lệnh điều khiển có sẵn:
    quota-meme daily-summary <on|off|HH:MM>
    quota-meme auto-sync <on|off>
    quota-meme sync-interval <15-10080>
+   quota-meme recalculate [--sync] [--no-transcripts] [--json]
    quota-meme offline <on|off>
 6. Mở Cài đặt trực quan:
    quota-meme studio
@@ -69,7 +70,7 @@ System details:
 
 Available CLI commands:
 1. Switch item (16 real-photo cutout PNGs, lossless +N conversion across switches):
-   quota-meme item <pho-viet|mi-hao-hao|brass-bullet|rtx-5090|mercedes-benz|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-rr|robux|primogem|vbucks|pubg-uc>
+   quota-meme item <pho-viet|mi-hao-hao|brass-bullet|rtx-5090|mercedes-benz|su-57|t90m-tank|ram-ddr5-16gb|xbox-5|gta-6|quan-huy|valorant-vp|robux|primogem|vbucks|pubg-uc>
 2. Audio (Strictly isolated Sound Bundles, default 'water', progress/stamp off by default):
    quota-meme audio volume <0-100>
    quota-meme audio progress <on|off>
@@ -97,6 +98,7 @@ Available CLI commands:
    quota-meme daily-summary <on|off|HH:MM>
    quota-meme auto-sync <on|off>
    quota-meme sync-interval <15-10080>
+   quota-meme recalculate [--sync] [--no-transcripts] [--json]
    quota-meme offline <on|off>
 6. Open native Settings window:
    quota-meme studio

@@ -91,6 +91,53 @@ pub fn spawn_particle(
     }
 }
 
+/// Spawn a full-screen rain particle cascading from the top edge of the currently focused monitor.
+pub fn spawn_screen_particle(
+    item: CatalogItem,
+    batch_count: u32,
+    width: f64,
+    height: f64,
+    fall_distance_px: u32,
+) -> RainParticle {
+    let mut rng = rand::thread_rng();
+    let radius = if batch_count >= 50 {
+        30.0
+    } else if batch_count >= 10 {
+        26.0
+    } else {
+        20.0
+    };
+    let min_x = (width * 0.10).max(radius);
+    let max_x = (width * 0.90).min(width - radius).max(min_x);
+    let sx = if max_x > min_x {
+        rng.gen_range(min_x..=max_x)
+    } else {
+        min_x
+    };
+    let sy = (radius + 14.0).min((height - radius).max(radius));
+    let vx = rng.gen_range(-85.0..=85.0);
+    let vy = if fall_distance_px == 0 {
+        rng.gen_range(40.0..=160.0)
+    } else {
+        rng.gen_range(20.0..=110.0)
+    };
+    RainParticle {
+        item,
+        batch_count,
+        start_y: sy,
+        x: sx,
+        y: sy,
+        vx,
+        vy,
+        angle: rng.gen_range(-0.35..=0.35),
+        ang_vel: rng.gen_range(-4.0..=4.0),
+        radius,
+        bounces: 0,
+        alpha: 1.0,
+        age_ms: 0.0,
+    }
+}
+
 /// Advance all rain particles by `dt` seconds.
 /// Returns the `batch_count` of each particle that bounced off the floor this step (for Foley bounce audio).
 pub fn step_particles(
@@ -264,5 +311,15 @@ mod tests {
         particles[0].age_ms = 3600.0;
         let _ = step_particles(&mut particles, 0.016, 400.0, 400.0, 0);
         assert!(particles.is_empty());
+    }
+
+    #[test]
+    fn spawn_screen_particle_starts_near_top_within_monitor_bounds() {
+        for _ in 0..20 {
+            let p = spawn_screen_particle(dummy_item(), 1, 1920.0, 1080.0, 0);
+            assert!(p.x >= p.radius && p.x <= 1920.0 - p.radius);
+            assert!(p.y >= p.radius && p.y <= 80.0);
+            assert!(p.vy > 0.0);
+        }
     }
 }

@@ -1,7 +1,7 @@
 use quota_core::data::{default_items, DEFAULT_SELECTED_ITEM_ID};
 use quota_core::models::{
     AudioTimbre, CatalogItem, DailySummaryPayload, OverlayConfigSlice, OverlayEvent, PluginConfig,
-    QuotaScope, RelativeAnchor, SessionBucket, TrackedAppId,
+    QuotaScope, RainScope, RelativeAnchor, SessionBucket, TrackedAppId,
 };
 use quota_core::storage::{
     get_active_catalog_item, load_custom_items, load_plugin_config, load_plugin_state,
@@ -12,6 +12,16 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 pub const PINNED_DESKTOP_ADDR: &str = "__pinned_desktop__";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RainTarget {
+    /// Rain inside the specified visible CLI window from its icon widget.
+    Window(String),
+    /// Rain straight onto the currently focused monitor from its top edge.
+    FocusedMonitor,
+    /// Source CLI window is not visible and `rain_scope == CliWindow` -> skip rain & audio.
+    Skip,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OverlayAction {
@@ -159,13 +169,79 @@ impl OverlayDaemonState {
         }
         if self.config.quota_scope == QuotaScope::PerCli {
             if let Some(aid) = app_id {
-                if let Some(pool) = self.cli_pools.get(aid.as_str()) {
-                    return Some(pool);
-                }
+                return self.cli_pools.get(aid.as_str());
             }
         }
         let skey = self.window_to_session.get(address)?;
-        self.sessions.get(skey)
+        let bucket = self.sessions.get(skey)?;
+        if let Some(aid) = app_id {
+            if bucket.app_id != TrackedAppId::Unknown && bucket.app_id != aid {
+                return None;
+            }
+        }
+        Some(bucket)
+    }
+
+    pub fn resolve_turn_delta_rain_target(
+        &self,
+        address: Option<&str>,
+        app_id: Option<TrackedAppId>,
+        visible_widgets: &[(String, Option<TrackedAppId>)],
+    ) -> RainTarget {
+        if let Some(addr) = address.filter(|a| !a.is_empty()) {
+            if !self.is_window_hidden(addr) {
+                if let Some((_, w_app)) = visible_widgets.iter().find(|(w_addr, _)| w_addr == addr)
+                {
+                    let app_matches = match (app_id, *w_app) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => true,
+                    };
+                    if app_matches {
+                        return RainTarget::Window(addr.to_string());
+                    }
+                }
+            }
+        }
+
+        if self.config.quota_scope == QuotaScope::PerCli {
+            if let Some(aid) = app_id {
+                if let Some((w_addr, _)) = visible_widgets
+                    .iter()
+                    .find(|(w_addr, w_app)| *w_app == Some(aid) && !self.is_window_hidden(w_addr))
+                {
+                    return RainTarget::Window(w_addr.clone());
+                }
+            }
+        }
+
+        match self.config.rain_scope {
+            RainScope::Everywhere => RainTarget::FocusedMonitor,
+            RainScope::CliWindow => RainTarget::Skip,
+        }
+    }
+
+    pub fn resolve_test_rain_target(
+        &self,
+        address: Option<&str>,
+        visible_widgets: &[(String, Option<TrackedAppId>)],
+    ) -> RainTarget {
+        if let Some(addr) = address.filter(|a| !a.is_empty()) {
+            if !self.is_window_hidden(addr)
+                && visible_widgets.iter().any(|(w_addr, _)| w_addr == addr)
+            {
+                return RainTarget::Window(addr.to_string());
+            }
+        }
+        if self.config.rain_scope == RainScope::Everywhere {
+            return RainTarget::FocusedMonitor;
+        }
+        if let Some((w_addr, _)) = visible_widgets
+            .iter()
+            .find(|(w_addr, _)| !self.is_window_hidden(w_addr))
+        {
+            return RainTarget::Window(w_addr.clone());
+        }
+        RainTarget::FocusedMonitor
     }
 
     pub fn offset_key_for(&self, address: &str) -> String {
@@ -197,7 +273,11 @@ impl OverlayDaemonState {
 
     /// Returns `(fill_ratio, count)` for the given window address and optional CLI `app_id`.
     pub fn fill_and_count_for(&self, address: &str, app_id: Option<TrackedAppId>) -> (f64, u64) {
-        let safe_price = self.item.price_usd.max(0.01);
+        let safe_price = if self.item.price_usd.is_finite() && self.item.price_usd >= 0.001 {
+            self.item.price_usd
+        } else {
+            0.01
+        };
         let bucket = self.get_session_for_window(address, app_id);
         let total_spent = bucket.map(|b| b.total_spent_usd).unwrap_or(0.0);
         let (count, acc_usd) = if total_spent > 0.0 {
@@ -238,6 +318,7 @@ impl OverlayDaemonState {
         self.config.hidden_icons = slice.hidden_icons.clone();
         self.config.components = slice.components.clone();
         self.config.quota_scope = slice.quota_scope;
+        self.config.rain_scope = slice.rain_scope;
         self.config.daily_reset_overlay_at_midnight = slice.daily_reset_overlay_at_midnight;
     }
 
@@ -314,6 +395,8 @@ impl OverlayDaemonState {
                 session_count,
                 total_spent_usd,
                 fill_ratio,
+                session_bucket,
+                cli_pool_bucket,
                 item,
                 config,
                 ..
@@ -329,21 +412,31 @@ impl OverlayDaemonState {
                 if let Some(addr) = window_address.as_ref().filter(|a| !a.is_empty()) {
                     self.window_to_session.insert(addr.clone(), skey.clone());
                 }
-                let entry = self
-                    .sessions
-                    .entry(skey.clone())
-                    .or_insert_with(|| SessionBucket {
-                        session_key: skey,
-                        app_id: app_id.unwrap_or(TrackedAppId::Unknown),
-                        window_address: window_address.clone(),
-                        ..Default::default()
-                    });
-                entry.accumulated_usd = *accumulated_usd;
-                entry.session_count = *session_count;
-                entry.total_spent_usd = *total_spent_usd;
-                entry.last_model = model.clone();
 
-                if self.config.quota_scope == QuotaScope::PerCli {
+                if let Some(sb) = session_bucket {
+                    self.sessions.insert(skey.clone(), sb.clone());
+                } else if self.config.quota_scope == QuotaScope::PerSession {
+                    let entry = self
+                        .sessions
+                        .entry(skey.clone())
+                        .or_insert_with(|| SessionBucket {
+                            session_key: skey,
+                            app_id: app_id.unwrap_or(TrackedAppId::Unknown),
+                            window_address: window_address.clone(),
+                            ..Default::default()
+                        });
+                    entry.accumulated_usd = *accumulated_usd;
+                    entry.session_count = *session_count;
+                    entry.total_spent_usd = *total_spent_usd;
+                    entry.last_model = model.clone();
+                }
+
+                if let Some(pb) = cli_pool_bucket {
+                    let pool_key = app_id
+                        .map(|a| a.as_str().to_string())
+                        .unwrap_or_else(|| pb.app_id.as_str().to_string());
+                    self.cli_pools.insert(pool_key, pb.clone());
+                } else if self.config.quota_scope == QuotaScope::PerCli {
                     if let Some(aid) = app_id {
                         let pool_key = aid.as_str().to_string();
                         let pool = self.cli_pools.entry(pool_key.clone()).or_insert_with(|| {
@@ -508,6 +601,11 @@ impl OverlayDaemonState {
         self.persist_config();
     }
 
+    pub fn set_rain_scope(&mut self, scope: RainScope) {
+        self.config.rain_scope = scope;
+        self.persist_config();
+    }
+
     pub fn set_selected_item(&mut self, item_id: &str) {
         self.config.selected_item_id = item_id.to_string();
         self.item = self.resolve_active_item_in_memory();
@@ -528,20 +626,26 @@ impl OverlayDaemonState {
             if let Some(aid) = app_id {
                 let cli_key = format!("cli:{}", aid.as_str());
                 let fresh = reset_single_session_state(&cli_key, &self.data_dir);
+                self.sessions = fresh.sessions;
                 self.cli_pools = fresh.cli_pools;
-                if let Some(pool) = self.cli_pools.get_mut(aid.as_str()) {
-                    pool.accumulated_usd = 0.0;
-                    pool.session_count = 0;
-                    pool.total_spent_usd = 0.0;
-                }
+                self.global_state.accumulated_usd = fresh.accumulated_usd;
+                self.global_state.session_count = fresh.session_count;
+                self.global_state.total_spent_usd = fresh.total_spent_usd;
+                return;
             }
         }
         if let Some(skey) = self.window_to_session.get(address).cloned() {
-            let _ = reset_single_session_state(&skey, &self.data_dir);
-            if let Some(bucket) = self.sessions.get_mut(&skey) {
-                bucket.accumulated_usd = 0.0;
-                bucket.session_count = 0;
-                bucket.total_spent_usd = 0.0;
+            let app_matches = match (app_id, self.sessions.get(&skey).map(|b| b.app_id)) {
+                (Some(a), Some(b)) if b != TrackedAppId::Unknown => a == b,
+                _ => true,
+            };
+            if app_matches {
+                let fresh = reset_single_session_state(&skey, &self.data_dir);
+                self.sessions = fresh.sessions;
+                self.cli_pools = fresh.cli_pools;
+                self.global_state.accumulated_usd = fresh.accumulated_usd;
+                self.global_state.session_count = fresh.session_count;
+                self.global_state.total_spent_usd = fresh.total_spent_usd;
             }
         }
     }
@@ -556,8 +660,18 @@ impl OverlayDaemonState {
         self.last_cfg_mtime = cfg_mt;
         self.last_custom_mtime = custom_mt;
 
+        let prev_scope = self.config.quota_scope;
         let cfg = load_plugin_config(&self.data_dir);
         let custom = load_custom_items(&self.data_dir);
+        if cfg.quota_scope != prev_scope {
+            let st = load_plugin_state(&self.data_dir);
+            self.sessions = st.sessions;
+            self.cli_pools = st.cli_pools;
+            self.window_to_session = st.window_to_session;
+            self.global_state.accumulated_usd = st.accumulated_usd;
+            self.global_state.session_count = st.session_count;
+            self.global_state.total_spent_usd = st.total_spent_usd;
+        }
         self.reduced_fx = cfg.reduced_fx;
         self.config = cfg;
         self.custom_items = custom;
@@ -726,6 +840,8 @@ mod tests {
             session_count: 2,
             total_spent_usd: 5.5,
             fill_ratio: 0.5,
+            session_bucket: None,
+            cli_pool_bucket: None,
             item: st.item.clone(),
             quota: None,
             config: OverlayConfigSlice {
@@ -835,6 +951,8 @@ mod tests {
             session_count: 1,
             total_spent_usd: 2.5,
             fill_ratio: 0.136,
+            session_bucket: None,
+            cli_pool_bucket: None,
             item: st.item.clone(),
             quota: None,
             config: OverlayConfigSlice::default(),
@@ -850,6 +968,132 @@ mod tests {
             }
         );
         assert!(st.should_show_window("0xfeed", Some(TrackedAppId::ClaudeCodeCli)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cross_cli_bleed_guard_and_rain_target_routing_and_snapshot_isolation() {
+        let dir = temp_data_dir("isolation");
+        let mut st = OverlayDaemonState::new(dir.clone(), dir.clone());
+        assert_eq!(st.config.quota_scope, QuotaScope::PerSession);
+        assert_eq!(st.config.rain_scope, RainScope::CliWindow);
+
+        // Window 0xterm1 previously ran agy:1 ($4.40)
+        st.window_to_session
+            .insert("0xterm1".to_string(), "agy:1".to_string());
+        st.sessions.insert(
+            "agy:1".to_string(),
+            SessionBucket {
+                session_key: "agy:1".to_string(),
+                app_id: TrackedAppId::AntigravityCli,
+                total_spent_usd: 4.4,
+                session_count: 2,
+                ..Default::default()
+            },
+        );
+        // Same terminal now runs Claude Code CLI (0 spent) -> must NOT inherit agy:1 in PerSession or PerCli!
+        assert!(st
+            .get_session_for_window("0xterm1", Some(TrackedAppId::ClaudeCodeCli))
+            .is_none());
+        st.config.quota_scope = QuotaScope::PerCli;
+        assert!(st
+            .get_session_for_window("0xterm1", Some(TrackedAppId::ClaudeCodeCli))
+            .is_none());
+
+        // TurnDelta with explicit session_bucket & cli_pool_bucket keeps both maps isolated
+        let ev = OverlayEvent::TurnDelta {
+            timestamp: "2026-12-07T00:00:00Z".to_string(),
+            session_key: Some("agy:2".to_string()),
+            app_id: Some(TrackedAppId::AntigravityCli),
+            window_address: Some("0xterm2".to_string()),
+            delta_cost_usd: 1.1,
+            delta_tokens: 100,
+            model: "gemini-4-neon".to_string(),
+            provenance_label: "Snapshot".to_string(),
+            spawn_count: 1,
+            accumulated_usd: 1.1,
+            session_count: 2,
+            total_spent_usd: 5.5,
+            fill_ratio: 0.5,
+            session_bucket: Some(SessionBucket {
+                session_key: "agy:2".to_string(),
+                app_id: TrackedAppId::AntigravityCli,
+                total_spent_usd: 1.1,
+                accumulated_usd: 1.1,
+                session_count: 0,
+                ..Default::default()
+            }),
+            cli_pool_bucket: Some(SessionBucket {
+                session_key: "cli:antigravity-cli".to_string(),
+                app_id: TrackedAppId::AntigravityCli,
+                total_spent_usd: 5.5,
+                accumulated_usd: 1.1,
+                session_count: 2,
+                ..Default::default()
+            }),
+            item: st.item.clone(),
+            quota: None,
+            config: OverlayConfigSlice {
+                quota_scope: QuotaScope::PerCli,
+                rain_scope: RainScope::CliWindow,
+                ..Default::default()
+            },
+        };
+        let _ = st.apply_ipc_event(&ev);
+        assert!((st.sessions["agy:2"].total_spent_usd - 1.1).abs() < 1e-6);
+        assert!((st.cli_pools["antigravity-cli"].total_spent_usd - 5.5).abs() < 1e-6);
+
+        // RainTarget routing:
+        // Only 0xterm1 (AntigravityCli) is visible; ClaudeCodeCli on another workspace triggers drop
+        st.config.quota_scope = QuotaScope::PerSession;
+        st.config.rain_scope = RainScope::CliWindow;
+        let visible = vec![("0xterm1".to_string(), Some(TrackedAppId::AntigravityCli))];
+        assert_eq!(
+            st.resolve_turn_delta_rain_target(
+                Some("0xclaude_bg"),
+                Some(TrackedAppId::ClaudeCodeCli),
+                &visible
+            ),
+            RainTarget::Skip
+        );
+        // Same CLI, different window (0xterm2) not visible -> Skip in PerSession + CliWindow
+        assert_eq!(
+            st.resolve_turn_delta_rain_target(
+                Some("0xterm2"),
+                Some(TrackedAppId::AntigravityCli),
+                &visible
+            ),
+            RainTarget::Skip
+        );
+        // Source window IS visible -> Window("0xterm1")
+        assert_eq!(
+            st.resolve_turn_delta_rain_target(
+                Some("0xterm1"),
+                Some(TrackedAppId::AntigravityCli),
+                &visible
+            ),
+            RainTarget::Window("0xterm1".to_string())
+        );
+        // Switch rain_scope to Everywhere -> background CLI rains on FocusedMonitor (never steals 0xterm1!)
+        st.set_rain_scope(RainScope::Everywhere);
+        assert_eq!(
+            st.resolve_turn_delta_rain_target(
+                Some("0xclaude_bg"),
+                Some(TrackedAppId::ClaudeCodeCli),
+                &visible
+            ),
+            RainTarget::FocusedMonitor
+        );
+        // Visible source window in Everywhere mode still rains from its own icon
+        assert_eq!(
+            st.resolve_turn_delta_rain_target(
+                Some("0xterm1"),
+                Some(TrackedAppId::AntigravityCli),
+                &visible
+            ),
+            RainTarget::Window("0xterm1".to_string())
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
