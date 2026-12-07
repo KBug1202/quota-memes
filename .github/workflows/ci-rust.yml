@@ -62,7 +62,17 @@ jobs:
           cache: npm
 
       - name: Run Rust workspace tests
-        run: cargo test --workspace --no-fail-fast
+        shell: pwsh
+        run: |
+          $out = cargo test --workspace --no-fail-fast 2>&1
+          $code = $LASTEXITCODE
+          $out | Out-Host
+          if ($code -ne 0) {
+            $out | Where-Object { $_ -match '(error\[|FAILED|panicked at|assertion|left:|right:|expected|thread )' } | Select-Object -First 25 | ForEach-Object {
+              Write-Host "::error::$($_ -replace '%','%25' -replace '\r','' -replace '\n','%0A')"
+            }
+            exit $code
+          }
 
       - name: Build Rust workspace (release)
         run: cargo build --release --workspace
