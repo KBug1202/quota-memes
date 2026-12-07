@@ -7,7 +7,7 @@ use quota_core::models::{AudioSettings, AudioTimbre, SoundBundleFallback, SoundC
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,29 +20,67 @@ enum AudioCmd {
         samples: Vec<f32>,
         volume: f32,
     },
-    Shutdown,
 }
 
-struct PlayerInner {
-    tx: Mutex<Option<mpsc::Sender<AudioCmd>>>,
-    worker: Mutex<Option<thread::JoinHandle<()>>>,
-    bounce_ts: Mutex<VecDeque<Instant>>,
+struct SharedAudioBackend {
+    tx: Mutex<mpsc::Sender<AudioCmd>>,
     has_device: Arc<AtomicBool>,
 }
 
-impl Drop for PlayerInner {
-    fn drop(&mut self) {
-        if let Ok(mut tx_guard) = self.tx.lock() {
-            if let Some(tx) = tx_guard.take() {
-                let _ = tx.send(AudioCmd::Shutdown);
-            }
+fn shared_backend() -> &'static SharedAudioBackend {
+    static BACKEND: OnceLock<SharedAudioBackend> = OnceLock::new();
+    BACKEND.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<AudioCmd>();
+        let has_device = Arc::new(AtomicBool::new(false));
+        let worker_has_device = Arc::clone(&has_device);
+
+        let _ = thread::Builder::new()
+            .name("quota-audio-worker".to_string())
+            .spawn(move || {
+                let mut output: Option<(rodio::OutputStream, rodio::OutputStreamHandle)> = None;
+                let mut device_probed = false;
+
+                while let Ok(cmd) = rx.recv() {
+                    match cmd {
+                        AudioCmd::PlayBuffer {
+                            channels,
+                            sample_rate,
+                            samples,
+                            volume,
+                        } => {
+                            if !device_probed {
+                                device_probed = true;
+                                output = std::panic::catch_unwind(rodio::OutputStream::try_default)
+                                    .ok()
+                                    .and_then(|res| res.ok());
+                                worker_has_device.store(output.is_some(), Ordering::Relaxed);
+                            }
+                            if let Some((_, ref handle)) = output {
+                                if let Ok(sink) = rodio::Sink::try_new(handle) {
+                                    sink.set_volume(volume);
+                                    let source = rodio::buffer::SamplesBuffer::new(
+                                        channels,
+                                        sample_rate,
+                                        samples,
+                                    );
+                                    sink.append(source);
+                                    sink.detach();
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+        SharedAudioBackend {
+            tx: Mutex::new(tx),
+            has_device,
         }
-        if let Ok(mut worker_guard) = self.worker.lock() {
-            if let Some(handle) = worker_guard.take() {
-                let _ = handle.join();
-            }
-        }
-    }
+    })
+}
+
+struct PlayerInner {
+    bounce_ts: Mutex<VecDeque<Instant>>,
 }
 
 /// Thread-safe, headless-safe polyphonic Foley audio player backed by `rodio`.
@@ -108,64 +146,15 @@ fn resolve_bundle(audio_cfg: &AudioSettings) -> (String, &'static str, BTreeMap<
 }
 
 impl FoleyAudioPlayer {
-    /// Create a new `FoleyAudioPlayer` with a background `rodio` worker thread.
+    /// Create a new `FoleyAudioPlayer` backed by a process-wide shared `rodio` worker thread.
     /// Probes the OS audio device lazily on first playback and degrades gracefully to no-op
-    /// if no audio output device is available. Joins cleanly on drop to prevent Windows WASAPI
-    /// teardown races during process exit.
+    /// if no audio output device is available. Sharing one worker thread avoids concurrent
+    /// Windows WASAPI COM initialization / teardown races in `cpal`.
     pub fn new() -> Self {
-        let (tx, rx) = mpsc::channel::<AudioCmd>();
-        let has_device = Arc::new(AtomicBool::new(false));
-        let worker_has_device = Arc::clone(&has_device);
-
-        let worker = thread::Builder::new()
-            .name("quota-audio-worker".to_string())
-            .spawn(move || {
-                let mut output: Option<(rodio::OutputStream, rodio::OutputStreamHandle)> = None;
-                let mut device_probed = false;
-
-                while let Ok(cmd) = rx.recv() {
-                    match cmd {
-                        AudioCmd::Shutdown => break,
-                        AudioCmd::PlayBuffer {
-                            channels,
-                            sample_rate,
-                            samples,
-                            volume,
-                        } => {
-                            if !device_probed {
-                                device_probed = true;
-                                output = std::panic::catch_unwind(rodio::OutputStream::try_default)
-                                    .ok()
-                                    .and_then(|res| res.ok());
-                                worker_has_device.store(output.is_some(), Ordering::Relaxed);
-                            }
-                            if let Some((_, ref handle)) = output {
-                                if let Ok(sink) = rodio::Sink::try_new(handle) {
-                                    sink.set_volume(volume);
-                                    let source = rodio::buffer::SamplesBuffer::new(
-                                        channels,
-                                        sample_rate,
-                                        samples,
-                                    );
-                                    sink.append(source);
-                                    sink.detach();
-                                }
-                            }
-                        }
-                    }
-                }
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-                    drop(output);
-                }));
-            })
-            .ok();
-
+        let _ = shared_backend();
         Self {
             inner: Arc::new(PlayerInner {
-                tx: Mutex::new(Some(tx)),
-                worker: Mutex::new(worker),
                 bounce_ts: Mutex::new(VecDeque::new()),
-                has_device,
             }),
         }
     }
@@ -180,17 +169,15 @@ impl FoleyAudioPlayer {
         if samples.is_empty() || channels == 0 || sample_rate == 0 {
             return false;
         }
-        if let Ok(tx_guard) = self.inner.tx.lock() {
-            if let Some(ref tx) = *tx_guard {
-                return tx
-                    .send(AudioCmd::PlayBuffer {
-                        channels,
-                        sample_rate,
-                        samples,
-                        volume: volume.clamp(0.0, 1.5),
-                    })
-                    .is_ok();
-            }
+        if let Ok(tx) = shared_backend().tx.lock() {
+            return tx
+                .send(AudioCmd::PlayBuffer {
+                    channels,
+                    sample_rate,
+                    samples,
+                    volume: volume.clamp(0.0, 1.5),
+                })
+                .is_ok();
         }
         false
     }
@@ -396,7 +383,7 @@ impl FoleyAudioPlayer {
             return Err("Silent timbre must produce empty samples".to_string());
         }
 
-        let device_ready = self.inner.has_device.load(Ordering::Relaxed);
+        let device_ready = shared_backend().has_device.load(Ordering::Relaxed);
         Ok(format!(
             "quota-audio self-test PASS (4 built-in timbres x 4 slots = {total_samples} bounded samples + silent OK, audio_device={device_ready})"
         ))
