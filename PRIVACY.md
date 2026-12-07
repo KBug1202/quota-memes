@@ -21,7 +21,7 @@
 2. **Tải ảnh vật phẩm từ URL (`https://...`)**
    - **Khi nào chạy:** Chỉ chạy khi bạn tự dán một đường dẫn URL ảnh trong hộp thoại **Nhập ảnh**. Nếu bạn chọn file ảnh từ máy tính, không có request mạng nào được tạo ra.
 3. **Mở liên kết tài liệu bảng giá chính thức**
-   - Chỉ mở trình duyệt khi bạn bấm vào liên kết tham khảo giá của nhà cung cấp (`anthropic.com`, `openai.com`, `ai.google.dev`, `deepseek.com`).
+   - Chỉ mở trình duyệt khi bạn bấm vào liên kết tham khảo giá của nhà cung cấp (`anthropic.com`, `openai.com`, `ai.google.dev`, `deepseek.com`, `docs.x.ai`).
 4. **Đọc hạn mức `agy usage --json`**
    - Gọi lệnh CLI `agy` đã cài sẵn trên máy của bạn để hiển thị thanh phần trăm hạn mức còn lại.
 
@@ -47,7 +47,7 @@
 2. **Custom Image Import by URL (`https://...`)**
    - **Trigger:** Only when you manually paste an image URL in Import Image. Local file uploads make zero network requests.
 3. **External Pricing Documentation Links**
-   - Opened in your default browser only on explicit click.
+   - Opened in your default browser only on explicit click (`anthropic.com`, `openai.com`, `ai.google.dev`, `deepseek.com`, `docs.x.ai`).
 4. **Local `agy usage --json` Quota Check**
    - Invokes your locally installed `agy` CLI to display remaining quota buckets.
 

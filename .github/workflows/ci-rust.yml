@@ -62,10 +62,10 @@ jobs:
           cache: npm
 
       - name: Run Rust workspace tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Build Rust workspace (release)
         run: cargo build --release --workspace
 
-      - name: Install frontend dependencies & test
-        run: npm ci && npm run test
+      - name: Install frontend dependencies & verify
+        run: npm ci && npm run typecheck && npm run test && npm run lint:antipatterns

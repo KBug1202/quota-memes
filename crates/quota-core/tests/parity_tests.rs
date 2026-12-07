@@ -1255,8 +1255,14 @@ fn storage_migrations_and_loopback_tcp_ipc() {
     .unwrap();
     let ep = server.endpoint();
     assert!(send_overlay_event(&OverlayEvent::Ping, Some(&ep), 1000));
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    let events = server.poll_events();
+    let mut events = Vec::new();
+    for _ in 0..60 {
+        events = server.poll_events();
+        if !events.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert_eq!(events.len(), 1);
     assert_eq!(events[0], OverlayEvent::Ping);
 
@@ -2226,7 +2232,14 @@ fn context_tiered_pricing_canonical_mapping_and_recalculate_pipeline() {
     assert_close(day.by_model["claude-opus-4-6"].cache_write_cost_usd, 0.625, 1e-6);
 
     // IPC ConfigUpdated broadcast delivered updated state to live overlay
-    let events = server.poll_events();
+    let mut events = Vec::new();
+    for _ in 0..60 {
+        events = server.poll_events();
+        if !events.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(events.iter().any(|e| matches!(
         e,
         OverlayEvent::ConfigUpdated { state: Some(s), .. } if (s.total_spent_usd - 6.0).abs() < 1e-6

@@ -670,6 +670,17 @@ mod tests {
         ctx
     }
 
+    fn poll_events_wait(server: &mut IpcServer) -> Vec<OverlayEvent> {
+        for _ in 0..60 {
+            let events = server.poll_events();
+            if !events.is_empty() {
+                return events;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        server.poll_events()
+    }
+
     fn write_tiny_wav(path: &Path) {
         // Minimal valid 16-bit mono PCM WAV (22050 Hz, 100 samples)
         let sample_rate: u32 = 22050;
@@ -718,7 +729,7 @@ mod tests {
         assert_eq!(data["overlayRunning"], Value::Bool(true));
 
         // Drain Ping from is_overlay_running
-        let _ = server.poll_events();
+        let _ = poll_events_wait(&mut server);
 
         // 2. saveConfig with language switch to English
         let mut cfg = load_plugin_config(&dir);
@@ -736,7 +747,7 @@ mod tests {
         assert_eq!(reloaded_cfg.language, LanguageCode::En);
         assert_eq!(reloaded_cfg.bundle_threshold, 25);
 
-        let events = server.poll_events();
+        let events = poll_events_wait(&mut server);
         assert!(events
             .iter()
             .any(|e| matches!(e, OverlayEvent::ConfigUpdated { .. })));
@@ -782,7 +793,7 @@ mod tests {
         let reset = dispatch_sync(&mut ctx, "resetSession", &json!({}));
         assert!(reset.response.ok);
         assert_eq!(reset.response.data.unwrap()["sessionCount"], json!(0));
-        let events = server.poll_events();
+        let events = poll_events_wait(&mut server);
         assert!(events
             .iter()
             .any(|e| matches!(e, OverlayEvent::StateReset { .. })));
@@ -791,12 +802,12 @@ mod tests {
         let status = dispatch_sync(&mut ctx, "overlayStatus", &json!({}));
         assert!(status.response.ok);
         assert_eq!(status.response.data.unwrap()["running"], Value::Bool(true));
-        let _ = server.poll_events();
+        let _ = poll_events_wait(&mut server);
 
         // testRain (clamps > 200 to 200)
         let rain = dispatch_sync(&mut ctx, "testRain", &json!({ "spawnCount": 999 }));
         assert!(rain.response.ok);
-        let events = server.poll_events();
+        let events = poll_events_wait(&mut server);
         assert!(events
             .iter()
             .any(|e| matches!(e, OverlayEvent::TestRain { spawn_count: 200, .. })));
@@ -805,7 +816,7 @@ mod tests {
         let stop = dispatch_sync(&mut ctx, "overlayStop", &json!({}));
         assert!(stop.response.ok);
         assert_eq!(stop.response.data.unwrap()["running"], Value::Bool(false));
-        let events = server.poll_events();
+        let events = poll_events_wait(&mut server);
         assert!(events.iter().any(|e| matches!(e, OverlayEvent::Quit)));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1058,7 +1069,7 @@ mod tests {
         assert!((data["summary"]["newTotalSpentUSD"].as_f64().unwrap() - 4.8).abs() < 1e-6);
         assert!((data["state"]["totalSpentUSD"].as_f64().unwrap() - 4.8).abs() < 1e-6);
 
-        let events = server.poll_events();
+        let events = poll_events_wait(&mut server);
         assert!(events
             .iter()
             .any(|e| matches!(e, OverlayEvent::ConfigUpdated { state: Some(_), .. })));

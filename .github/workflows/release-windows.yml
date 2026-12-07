@@ -29,7 +29,10 @@ jobs:
           cache: npm
 
       - name: Build Studio frontend
-        run: npm ci && npm run build
+        run: npm ci && npm run typecheck && npm run test && npm run lint:antipatterns && npm run build
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
 
       - name: Build Rust workspace (release)
         run: cargo build --release --workspace

@@ -894,8 +894,9 @@ export function applyManualPriceOverride(
     return Number.isFinite(nextVal) && nextVal >= 0 ? nextVal : fallback;
   };
 
+  const { contextTier: _dropTier, ...rest } = model;
   return {
-    ...model,
+    ...rest,
     priceIn: pickValid(patch.priceIn, model.priceIn),
     priceCacheWrite: pickValid(patch.priceCacheWrite, model.priceCacheWrite),
     priceCacheRead: pickValid(patch.priceCacheRead, model.priceCacheRead),
@@ -924,12 +925,14 @@ export function resetModelPriceOverride(
         isCustomOverride: false,
       };
     }
+    const { contextTier: _dropTier, ...rest } = model;
     return {
-      ...model,
+      ...rest,
       priceIn: ref.priceIn,
       priceCacheWrite: ref.priceCacheWrite,
       priceCacheRead: ref.priceCacheRead,
       priceOut: ref.priceOut,
+      ...(ref.contextTier ? { contextTier: { ...ref.contextTier } } : {}),
       source: ref.source,
       updatedAt: ref.updatedAt,
       isCustomOverride: false,

@@ -2,7 +2,7 @@
 ; Per-user install (no Admin / UAC prompt required).
 
 #define MyAppName "Quota Memes"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Quota Memes"
 #define MyAppExeName "QuotaMemes.exe"
 

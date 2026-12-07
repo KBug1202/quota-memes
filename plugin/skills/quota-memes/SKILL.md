@@ -54,6 +54,8 @@ Khi người dùng nhắn yêu cầu chỉnh cài đặt bằng tiếng Việt h
 - Đổi tiền tệ hiển thị (`USD` / `VND`): `quota-meme currency <usd|vnd>`
 - Tự động cập nhật bảng giá model liên tục: `quota-meme auto-sync <on|off>` · `quota-meme sync-interval <15-10080>`
 - Đồng bộ / khóa bảng giá thủ công (`models.dev`, `OpenRouter`, `LiteLLM`): `quota-meme sync [--source auto|models-dev|openrouter|litellm] [--apply]`, `quota-meme lock` / `quota-meme unlock`
+- Quy đổi lại toàn bộ chi phí token (tách Input / Cache Write / Cache Read / Output & bậc context dài) an toàn không tắt tiến trình đang chạy: `quota-meme recalculate [--sync] [--no-transcripts] [--json]`
+- Chỉnh chu kỳ quét token nền (`5–300` giây, mặc định `30s`) & chu kỳ làm mới tab Daily (`15–1440` phút, mặc định `60p`): `quota-meme poll-interval <5-300>` · `quota-meme daily-refresh <15-1440>`
 - Đặt lại bộ đếm (1 phiên hoặc toàn bộ): `quota-meme reset [sessionKey|all]`
 - Điều khiển Overlay / thử rơi vật phẩm: `quota-meme overlay start|stop|status|test [N]`
 

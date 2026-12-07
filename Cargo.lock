@@ -2214,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "quota-audio"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "hound",
  "quota-core",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "quota-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "chrono",
  "quota-audio",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "quota-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "quota-launcher"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "quota-core",
  "winresource",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "quota-overlay"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "cairo-rs",
@@ -2286,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "quota-studio"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "chrono",
  "http",

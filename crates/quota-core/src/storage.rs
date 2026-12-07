@@ -94,6 +94,9 @@ pub fn resolve_plugin_root() -> Option<PathBuf> {
 }
 
 pub fn atomic_write_json<T: Serialize>(file_path: &Path, data: &T) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     if let Some(dir) = file_path.parent() {
         if !dir.exists() {
             fs::create_dir_all(dir)?;
@@ -104,22 +107,42 @@ pub fn atomic_write_json<T: Serialize>(file_path: &Path, data: &T) -> std::io::R
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let pid = std::process::id();
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let file_name = file_path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("data.json");
-    let tmp_path = file_path.with_file_name(format!("{}.tmp.{}.{}", file_name, pid, millis));
+    let tmp_path = file_path.with_file_name(format!("{}.tmp.{}.{}.{}", file_name, pid, millis, seq));
     let json = serde_json::to_string_pretty(data)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     fs::write(&tmp_path, json)?;
 
     #[cfg(target_os = "windows")]
     {
-        if file_path.exists() {
-            let _ = fs::remove_file(file_path);
+        let mut last_err = None;
+        for attempt in 0..6 {
+            if file_path.exists() {
+                let _ = fs::remove_file(file_path);
+            }
+            match fs::rename(&tmp_path, file_path) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    last_err = Some(e);
+                    if attempt < 5 {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            }
         }
+        let _ = fs::remove_file(&tmp_path);
+        Err(last_err.unwrap_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::Other, "atomic rename failed")
+        }))
     }
-    fs::rename(&tmp_path, file_path)
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::rename(&tmp_path, file_path)
+    }
 }
 
 /// Cross-platform advisory file lock guard for `state.json` load-modify-save cycles.
@@ -325,13 +348,15 @@ pub fn load_plugin_config(data_dir: &Path) -> PluginConfig {
             })
             .collect();
 
-        // Preserve any user custom models or dynamically discovered live models (unshift order)
-        for extra in &stored.pricing_models {
-            if !defaults_by_id.contains(extra.id.as_str()) {
-                merged_list.insert(0, extra.clone());
-            }
-        }
-        merged_list
+        // Preserve any user custom models or dynamically discovered live models in their original order
+        let mut extras: Vec<ModelPricing> = stored
+            .pricing_models
+            .iter()
+            .filter(|extra| !defaults_by_id.contains(extra.id.as_str()))
+            .cloned()
+            .collect();
+        extras.extend(merged_list);
+        extras
     };
 
     // Migration 3: normalize audio bundles & migrate legacy customSounds

@@ -107,7 +107,10 @@ pub fn send_overlay_event(
                 return false;
             };
             let _ = stream.set_write_timeout(Some(timeout));
-            stream.write_all(bytes).is_ok()
+            let ok = stream.write_all(bytes).is_ok();
+            let _ = stream.flush();
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            ok
         }
         IpcEndpoint::Unix(path) => {
             #[cfg(unix)]

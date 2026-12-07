@@ -61,8 +61,8 @@
 ### Key Highlights
 - **One-Click Windows Experience**: Double-click **`QuotaMemes.exe`** (or install via **`QuotaMemes-Setup-Windows.exe`** — no Admin/UAC needed) to launch the per-window overlay + **Windows System Tray** + Settings Studio with zero terminal windows.
 - **Shared Per-CLI Quota Pooling (Default)**: All agents, subagents, `/swarm` workers, and sessions inside the same CLI (`Antigravity CLI`, `Claude Code`, `Codex`, `Gemini CLI`) pool into one unified quota counter on every window of that CLI, with a 1-click switch to inspect per-session details.
-- **Continuous Auto-Updating Model Pricing**: Automatically refreshes model token rates from `models.dev`, `OpenRouter`, and `LiteLLM` on a configurable schedule (`15m`–`24h`, default `24h`) and discovers newly released models on first use — while respecting **Offline Mode** (blocks 100% of network calls) and never overwriting manual overrides.
-- **End-of-Day Summary & GitHub-Style Contribution Heatmap**: Accessible right next to **Items** (with a header shortcut & live today-spend badge), featuring daily, monthly, and yearly token density heatmaps (5 intensity levels, toggle between **Tokens** and **Cost/Items**), lossless live conversion into your selected item, streaks, configurable auto-refresh (`15m`–`24h`, default `1h`, plus manual refresh), automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
+- **Separate Input / Cache Write / Cache Read / Output Pricing & Long-Context Tiers**: Accurately prices each token bucket separately across **64+ curated AI models** (Google, Anthropic, OpenAI, DeepSeek, xAI) with long-context threshold tiers (`>100k`, `>200k`, `>272k`), automatic continuous price sync (`models.dev`, `OpenRouter`, `LiteLLM`, default `24h`), official pricing reference links, **Offline Mode** kill switch, and non-destructive **`quota-meme recalculate --sync`** to re-price historical data & hot-reload live overlays without stopping running processes.
+- **End-of-Day Summary & GitHub-Style Contribution Heatmap**: Accessible right next to **Items** (with a header shortcut & live today-spend badge), featuring daily, monthly, and yearly heatmaps (defaulting to **Cost / Items**, toggleable to **Tokens**), 4-column token+cost breakdown cards (Input / Cache Read / Cache Write / Output with share %), lossless live conversion into your selected item, streaks, configurable auto-refresh (`15m`–`24h`, default `1h`, plus manual refresh), automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
 - **Fast Bilingual Item Search & Lossless Switching**: Search built-in and custom items in Vietnamese or English (accent-insensitive), import custom images, and switch items anytime without losing accumulated spend.
 
 ### Windows 11 / 10 (Recommended for Everyone)
@@ -86,17 +86,14 @@ cd quota-memes
    - **Ubuntu / Debian:** `sudo apt install cargo libgtk-3-dev libgtk-layer-shell-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libasound2-dev`
    - **Fedora:** `sudo dnf install cargo gtk3-devel gtk-layer-shell-devel webkit2gtk4.1-devel libsoup3-devel alsa-lib-devel`
 
-2. **Build, install plugin, and launch:**
+2. **Build and launch:**
 
 ```bash
 git clone https://github.com/KBug16507/quota-memes.git
 cd quota-memes
 cargo build --release --workspace
 mkdir -p plugin/bin && cp target/release/{QuotaMemes,quota-meme,quota-meme-overlay,quota-meme-studio} plugin/bin/
-
-# With Antigravity CLI (agy):
-agy plugin install ./plugin
-ln -sf ~/.gemini/config/plugins/quota-memes/bin/quota-meme ~/.local/bin/quota-meme
+mkdir -p ~/.local/bin && ln -sf "$PWD/plugin/bin/quota-meme" ~/.local/bin/quota-meme
 
 # Start the overlay & open Settings Studio (or run ./plugin/bin/QuotaMemes)
 quota-meme overlay start
@@ -107,7 +104,7 @@ quota-meme daily month
 ### Quick Controls
 
 - **Left-drag** an overlay icon to move it inside its AI window; **right-click** for Quick Settings (volume, sound bundles, items, spam rain, hide icon).
-- Run `quota-meme overlay test 5` to preview item rain, or `quota-meme overlay stop` to stop the overlay.
+- Run `quota-meme recalculate --sync` to sync latest model rates and re-convert token spend non-destructively (safe while overlay/watcher daemons are running), `quota-meme overlay test 5` to preview item rain, or `quota-meme overlay stop` to stop the overlay.
 
 ---
 

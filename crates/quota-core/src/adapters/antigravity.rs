@@ -207,6 +207,15 @@ fn discover_subagents_in_content(
                 .captures(block)
                 .map(|c| c[1].to_string())
                 .unwrap_or_default();
+            // Strip leading '/' on Windows file:///C:/... URIs
+            let bytes = child_path.as_bytes();
+            if bytes.len() >= 3
+                && bytes[0] == b'/'
+                && bytes[1].is_ascii_alphabetic()
+                && bytes[2] == b':'
+            {
+                child_path = child_path[1..].to_string();
+            }
             if child_path.is_empty() {
                 if let Some(bd) = brain_dir {
                     child_path = child_transcript_path(bd, &conv_id);

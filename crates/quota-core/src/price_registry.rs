@@ -1141,6 +1141,7 @@ pub fn apply_manual_price_override(model: &ModelPricing, patch: &ManualPricePatc
     next.price_cache_write = pick(patch.price_cache_write, model.price_cache_write);
     next.price_cache_read = pick(patch.price_cache_read, model.price_cache_read);
     next.price_out = pick(patch.price_out, model.price_out);
+    next.context_tier = None;
     next.source = PriceSource::Custom;
     next.is_custom_override = Some(true);
     next.updated_at = Utc::now().to_rfc3339();
@@ -1169,6 +1170,7 @@ pub fn reset_model_price_override(
                 next.price_cache_write = reference.price_cache_write;
                 next.price_cache_read = reference.price_cache_read;
                 next.price_out = reference.price_out;
+                next.context_tier = reference.context_tier.clone();
                 next.source = reference.source;
                 next.updated_at = reference.updated_at.clone();
             }
