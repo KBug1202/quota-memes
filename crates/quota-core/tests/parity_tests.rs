@@ -2412,7 +2412,10 @@ fn storage_reload_preserves_custom_model_order() {
 
 #[test]
 fn windows_app_classifier_handles_codex_vscode_terminals_and_self_exclusion() {
-    use quota_core::window_matcher::classify_windows_app;
+    use quota_core::window_matcher::{
+        classify_linux_window_class, classify_linux_window_title_fallback, classify_windows_app,
+        is_browser_app,
+    };
 
     assert_eq!(
         classify_windows_app("codex", "codex"),
@@ -2429,6 +2432,10 @@ fn windows_app_classifier_handles_codex_vscode_terminals_and_self_exclusion() {
     assert_eq!(
         classify_windows_app("antigravity", "antigravity"),
         Some(TrackedAppId::AntigravityDesktop)
+    );
+    assert_eq!(
+        classify_windows_app("claude", "claude"),
+        Some(TrackedAppId::ClaudeCodeCli)
     );
     assert_eq!(
         classify_windows_app("quota-meme-studio", "settings — quota memes"),
@@ -2451,6 +2458,54 @@ fn windows_app_classifier_handles_codex_vscode_terminals_and_self_exclusion() {
         Some(TrackedAppId::AntigravityCli)
     );
     assert_eq!(classify_windows_app("notepad", "notes.txt"), None);
+
+    // Web browsers must never be misclassified via page titles mentioning Antigravity or Claude
+    for browser in ["brave", "chrome", "msedge", "firefox"] {
+        assert!(is_browser_app(browser));
+        assert_eq!(
+            classify_windows_app(browser, "antigravity cli, desktop, and ide - github"),
+            None
+        );
+        assert_eq!(classify_windows_app(browser, "claude.ai - chat"), None);
+    }
+
+    // Linux window class & title fallback parity
+    assert_eq!(
+        classify_linux_window_class("claude"),
+        Some(TrackedAppId::ClaudeCodeCli)
+    );
+    assert_eq!(
+        classify_linux_window_class("claude-desktop"),
+        Some(TrackedAppId::ClaudeCodeCli)
+    );
+    assert_eq!(
+        classify_linux_window_class("antigravity"),
+        Some(TrackedAppId::AntigravityDesktop)
+    );
+    assert_eq!(classify_linux_window_class("brave-browser"), None);
+    assert_eq!(
+        classify_linux_window_title_fallback(
+            "brave-browser",
+            "ag-sidekick for antigravity cli, desktop, and ide - brave"
+        ),
+        None
+    );
+    assert_eq!(
+        classify_linux_window_title_fallback("firefox", "antigravity docs - mozilla firefox"),
+        None
+    );
+    assert_eq!(
+        classify_linux_window_title_fallback("electron", "antigravity"),
+        Some(TrackedAppId::AntigravityDesktop)
+    );
+    assert_eq!(
+        classify_linux_window_title_fallback("kitty", "agy"),
+        Some(TrackedAppId::AntigravityCli)
+    );
+    assert_eq!(
+        classify_linux_window_title_fallback("quota-meme-studio", "antigravity"),
+        None
+    );
 }
 
 #[test]

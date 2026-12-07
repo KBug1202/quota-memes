@@ -208,17 +208,11 @@ mod platform {
         let cls = class_name.to_lowercase();
         let ttl = title.to_lowercase();
 
-        if cls.contains("quota-meme") || cls == "quotamemes" {
+        if cls.contains("quota-meme") || cls == "quotamemes" || super::is_browser_app(&cls) {
             return None;
         }
-        if cls.contains("antigravity") {
-            return Some((TrackedAppId::AntigravityDesktop, root_pid));
-        }
-        if cls == "cursor" || cls.contains("cursor") {
-            return Some((TrackedAppId::CursorExt, root_pid));
-        }
-        if cls == "code" || cls == "code-oss" || cls.contains("visual studio code") {
-            return Some((TrackedAppId::VscodeExt, root_pid));
+        if let Some(app_id) = super::classify_linux_window_class(&cls) {
+            return Some((app_id, root_pid));
         }
 
         let mut queue = VecDeque::new();
@@ -270,13 +264,7 @@ mod platform {
             }
         }
 
-        if ttl == "agy" || ttl.starts_with("agy ") {
-            return Some((TrackedAppId::AntigravityCli, root_pid));
-        }
-        if ttl.contains("antigravity") {
-            return Some((TrackedAppId::AntigravityDesktop, root_pid));
-        }
-        None
+        super::classify_linux_window_title_fallback(&cls, &ttl).map(|app_id| (app_id, root_pid))
     }
 
     fn read_proc_cwd(pid: u32) -> Option<String> {
@@ -465,6 +453,82 @@ pub fn scan_active_ai_windows() -> Vec<HyprlandWindowInfo> {
     platform::scan_active_ai_windows()
 }
 
+/// Returns true when a lowercase window class or executable stem belongs to a web browser.
+pub fn is_browser_app(name_lower: &str) -> bool {
+    let name = name_lower.trim();
+    if name.is_empty() {
+        return false;
+    }
+    name.contains("brave")
+        || name.contains("chrome")
+        || name.contains("chromium")
+        || name.contains("firefox")
+        || name.contains("librewolf")
+        || name.contains("waterfox")
+        || name.contains("floorp")
+        || name == "zen"
+        || name.starts_with("zen-")
+        || name.contains("zen-browser")
+        || name.contains("msedge")
+        || name.contains("microsoft-edge")
+        || name == "edge"
+        || name == "opera"
+        || name.starts_with("opera-")
+        || name.starts_with("opera_")
+        || name.contains("vivaldi")
+        || name == "arc"
+        || name == "safari"
+        || name == "qutebrowser"
+        || name.contains("thorium")
+        || name.contains("tor-browser")
+        || name.contains("torbrowser")
+        || name == "epiphany"
+}
+
+/// Cross-platform classifier for Linux Hyprland window class (lowercase).
+pub fn classify_linux_window_class(class_name_lower: &str) -> Option<crate::models::TrackedAppId> {
+    use crate::models::TrackedAppId;
+
+    let cls = class_name_lower.trim();
+    if cls.contains("quota-meme") || cls == "quotamemes" || is_browser_app(cls) {
+        return None;
+    }
+    if cls.contains("antigravity") {
+        return Some(TrackedAppId::AntigravityDesktop);
+    }
+    if cls == "cursor" || cls.contains("cursor") {
+        return Some(TrackedAppId::CursorExt);
+    }
+    if cls == "code" || cls == "code-oss" || cls.contains("visual studio code") {
+        return Some(TrackedAppId::VscodeExt);
+    }
+    if cls == "claude" || cls == "claude-desktop" || cls.contains("claude") {
+        return Some(TrackedAppId::ClaudeCodeCli);
+    }
+    None
+}
+
+/// Cross-platform classifier for Linux Hyprland title fallback (both lowercase).
+pub fn classify_linux_window_title_fallback(
+    class_name_lower: &str,
+    title_lower: &str,
+) -> Option<crate::models::TrackedAppId> {
+    use crate::models::TrackedAppId;
+
+    let cls = class_name_lower.trim();
+    let ttl = title_lower.trim();
+    if cls.contains("quota-meme") || cls == "quotamemes" || is_browser_app(cls) {
+        return None;
+    }
+    if ttl == "agy" || ttl.starts_with("agy ") {
+        return Some(TrackedAppId::AntigravityCli);
+    }
+    if ttl.contains("antigravity") {
+        return Some(TrackedAppId::AntigravityDesktop);
+    }
+    None
+}
+
 /// Cross-platform classifier for Windows process name + window title (both lowercase).
 pub fn classify_windows_app(
     process_name_lower: &str,
@@ -476,6 +540,9 @@ pub fn classify_windows_app(
     let ltitle = title_lower.trim();
 
     if pname.contains("quota-meme") || pname == "quotamemes" || ltitle.contains("quota memes") {
+        return None;
+    }
+    if is_browser_app(pname) {
         return None;
     }
     if pname.contains("antigravity") {
