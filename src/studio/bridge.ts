@@ -172,6 +172,7 @@ function createFallbackBootstrap(): StudioBootstrapData {
     hiddenIcons: {},
     quotaScope: 'per-session',
     rainScope: 'cli-window',
+    summaryPeriod: 'month',
     dailyResetOverlayAtMidnight: true,
     dailySummaryEnabled: true,
     dailySummaryHour: 22,

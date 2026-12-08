@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
-pub const DEFAULT_VND_RATE: f64 = 25_450.0;
+pub const DEFAULT_VND_RATE: f64 = 26_050.0;
 pub const MIN_ITEM_PRICE_USD: f64 = 0.01;
 pub const MAX_BOUNCE_VOICES_PER_SEC: usize = 8;
 
@@ -757,6 +757,25 @@ impl RainScope {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SummaryPeriod {
+    Day,
+    #[default]
+    Month,
+    Year,
+}
+
+impl SummaryPeriod {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Day => "day",
+            Self::Month => "month",
+            Self::Year => "year",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PluginConfig {
@@ -798,6 +817,7 @@ pub struct PluginConfig {
     pub components: ComponentVisibilityConfig,
     pub quota_scope: QuotaScope,
     pub rain_scope: RainScope,
+    pub summary_period: SummaryPeriod,
     #[serde(default = "default_true")]
     pub daily_reset_overlay_at_midnight: bool,
     #[serde(default = "default_true")]
@@ -993,6 +1013,22 @@ pub struct DailyUsageRecord {
     pub turn_count: u64,
     pub by_app: BTreeMap<String, DailyBreakdownEntry>,
     pub by_model: BTreeMap<String, DailyBreakdownEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MonthlySummaryRow {
+    pub month: String,
+    #[serde(rename = "totalSpentUSD")]
+    pub total_spent_usd: f64,
+    pub total_tokens: u64,
+    pub input_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub output_tokens: u64,
+    pub thinking_tokens: u64,
+    pub turn_count: u64,
+    pub active_days: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

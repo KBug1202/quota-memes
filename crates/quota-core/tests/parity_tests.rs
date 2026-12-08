@@ -145,13 +145,22 @@ fn data_catalogs_and_i18n_counts() {
     assert!(categories.contains(&ItemCategory::Food));
 
     let price_of = |id: &str| items.iter().find(|i| i.id == id).unwrap().price_usd;
+    assert_eq!(price_of("su-57"), 40_000_000.0);
+    assert_eq!(price_of("t90m-tank"), 4_500_000.0);
+    assert_eq!(price_of("brass-bullet"), 0.5);
+    assert_eq!(price_of("rtx-5090"), 1_999.0);
+    assert_eq!(price_of("ram-ddr5-16gb"), 199.0);
+    assert_eq!(price_of("xbox-5"), 799.99);
+    assert_eq!(price_of("mercedes-benz"), 63_900.0);
     assert_eq!(price_of("gta-6"), 79.99);
-    assert_eq!(price_of("quan-huy"), 0.0196);
+    assert_eq!(price_of("quan-huy"), 0.0192);
     assert_eq!(price_of("valorant-vp"), 0.0105);
-    assert_eq!(price_of("robux"), 0.0125);
+    assert_eq!(price_of("robux"), 0.01);
     assert_eq!(price_of("primogem"), 0.0165);
     assert_eq!(price_of("vbucks"), 0.0112);
     assert_eq!(price_of("pubg-uc"), 0.0165);
+    assert_eq!(price_of("pho-viet"), 1.92);
+    assert_eq!(price_of("mi-hao-hao"), 0.17);
 
     assert_eq!(price_dictionary().len(), 15);
     let snaps = snapshot_models();
@@ -280,7 +289,7 @@ fn pricing_math_cost_receipt_and_formatting() {
         1e-8,
     );
 
-    assert_eq!(usd_to_vnd(2.0, DEFAULT_VND_RATE), 50_900.0);
+    assert_eq!(usd_to_vnd(2.0, DEFAULT_VND_RATE), 52_100.0);
     assert_eq!(format_money(1.5, CurrencyCode::USD, DEFAULT_VND_RATE), "$1.50");
     assert_eq!(
         format_money(0.0042, CurrencyCode::USD, DEFAULT_VND_RATE),
@@ -1741,7 +1750,7 @@ fn shared_per_cli_pooling_and_cli_isolation() {
             assert_eq!(*spawn_count, 1);
             assert_eq!(*session_count, 1);
             assert_close(*total_spent_usd, 3.0, 1e-6);
-            assert_close(*accumulated_usd, 0.8, 1e-6);
+            assert_close(*accumulated_usd, 1.08, 1e-6);
         }
         other => panic!("expected TurnDelta, got {:?}", other),
     }
@@ -2281,7 +2290,7 @@ fn context_tiered_pricing_canonical_mapping_and_recalculate_pipeline() {
     assert_close(recalc.state.total_input_cost_usd, 3.0, 1e-6);
     assert_close(recalc.state.total_cache_read_cost_usd, 1.5, 1e-6);
     assert_close(recalc.state.total_output_cost_usd, 1.5, 1e-6);
-    assert_eq!(recalc.state.session_count, 30); // $6.00 / $0.20 = 30 packs
+    assert_eq!(recalc.state.session_count, 35); // $6.00 / $0.17 = 35 packs
     assert_eq!(recalc.state.cursors.get("conv-keep"), Some(&vec![1, 2, 3]));
 
     // Expected daily: gemini-4-neon ($6.00) + claude-opus-4-6 (0.2M*$5=$1 + 0.1M*$6.25=$0.625 + 1M*$0.5=$0.5 + 40k*$25=$1.0 = $3.125) = $9.125

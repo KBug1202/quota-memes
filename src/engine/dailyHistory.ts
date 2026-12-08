@@ -67,11 +67,136 @@ function normalizeBreakdownMap(
   return result;
 }
 
+function round10(val: number): number {
+  const r = Math.round(val * 1e10) / 1e10;
+  return r === 0 ? 0 : r;
+}
+
 export function getTodayLocalDateKey(now: Date = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function getCurrentMonthKey(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function getCurrentYearKey(now: Date = new Date()): string {
+  return String(now.getFullYear());
+}
+
+function mergeBreakdownMap(
+  target: Record<string, DailyBreakdownEntry>,
+  source: Record<string, DailyBreakdownEntry>,
+): void {
+  for (const [key, entry] of Object.entries(source)) {
+    const existing = target[key];
+    if (!existing) {
+      target[key] = { ...entry };
+    } else {
+      target[key] = {
+        label: existing.label || entry.label,
+        costUSD: round10(existing.costUSD + entry.costUSD),
+        inputCostUSD: round10((existing.inputCostUSD ?? 0) + (entry.inputCostUSD ?? 0)),
+        cacheWriteCostUSD: round10(
+          (existing.cacheWriteCostUSD ?? 0) + (entry.cacheWriteCostUSD ?? 0),
+        ),
+        cacheReadCostUSD: round10(
+          (existing.cacheReadCostUSD ?? 0) + (entry.cacheReadCostUSD ?? 0),
+        ),
+        outputCostUSD: round10((existing.outputCostUSD ?? 0) + (entry.outputCostUSD ?? 0)),
+        totalTokens: existing.totalTokens + entry.totalTokens,
+        inputTokens: existing.inputTokens + entry.inputTokens,
+        cacheWriteTokens: (existing.cacheWriteTokens ?? 0) + (entry.cacheWriteTokens ?? 0),
+        cacheReadTokens: existing.cacheReadTokens + entry.cacheReadTokens,
+        outputTokens: existing.outputTokens + entry.outputTokens,
+        thinkingTokens: (existing.thinkingTokens ?? 0) + (entry.thinkingTokens ?? 0),
+        turns: existing.turns + entry.turns,
+      };
+    }
+  }
+}
+
+export function aggregateDailyPeriod(
+  days: Record<string, DailyUsageRecord>,
+  prefix: string,
+): DailyUsageRecord {
+  const agg: DailyUsageRecord = {
+    date: prefix,
+    totalCostUSD: 0,
+    inputCostUSD: 0,
+    cacheWriteCostUSD: 0,
+    cacheReadCostUSD: 0,
+    outputCostUSD: 0,
+    totalTokens: 0,
+    inputTokens: 0,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    outputTokens: 0,
+    thinkingTokens: 0,
+    turns: 0,
+    byCli: {},
+    byModel: {},
+  };
+
+  for (const [dateKey, rec] of Object.entries(days)) {
+    const effectiveDate = rec.date || dateKey;
+    if (prefix && !effectiveDate.startsWith(prefix)) continue;
+    agg.totalCostUSD = round10(agg.totalCostUSD + rec.totalCostUSD);
+    agg.inputCostUSD = round10((agg.inputCostUSD ?? 0) + (rec.inputCostUSD ?? 0));
+    agg.cacheWriteCostUSD = round10(
+      (agg.cacheWriteCostUSD ?? 0) + (rec.cacheWriteCostUSD ?? 0),
+    );
+    agg.cacheReadCostUSD = round10((agg.cacheReadCostUSD ?? 0) + (rec.cacheReadCostUSD ?? 0));
+    agg.outputCostUSD = round10((agg.outputCostUSD ?? 0) + (rec.outputCostUSD ?? 0));
+    agg.totalTokens += rec.totalTokens;
+    agg.inputTokens += rec.inputTokens;
+    agg.cacheWriteTokens += rec.cacheWriteTokens;
+    agg.cacheReadTokens += rec.cacheReadTokens;
+    agg.outputTokens += rec.outputTokens;
+    agg.thinkingTokens += rec.thinkingTokens;
+    agg.turns += rec.turns;
+    mergeBreakdownMap(agg.byCli, rec.byCli);
+    mergeBreakdownMap(agg.byModel, rec.byModel);
+  }
+
+  return agg;
+}
+
+export interface MonthlyAggregateEntry {
+  monthKey: string; // YYYY-MM
+  monthIndex: number; // 0..11
+  record: DailyUsageRecord;
+  activeDays: number;
+}
+
+export function aggregateYearByMonth(
+  days: Record<string, DailyUsageRecord>,
+  year: number,
+): MonthlyAggregateEntry[] {
+  const rows: MonthlyAggregateEntry[] = [];
+  for (let m = 0; m < 12; m += 1) {
+    const monthKey = `${year}-${String(m + 1).padStart(2, '0')}`;
+    const record = aggregateDailyPeriod(days, monthKey);
+    let activeDays = 0;
+    for (const [dateKey, rec] of Object.entries(days)) {
+      const effectiveDate = rec.date || dateKey;
+      if (effectiveDate.startsWith(monthKey) && (rec.totalTokens > 0 || rec.totalCostUSD > 0)) {
+        activeDays += 1;
+      }
+    }
+    rows.push({
+      monthKey,
+      monthIndex: m,
+      record,
+      activeDays,
+    });
+  }
+  return rows;
 }
 
 export function normalizeDailyHistory(raw: unknown): DailyHistoryFile {

@@ -557,6 +557,8 @@ fn shared_per_cli_pool_and_daily_summary_and_heatmaps() {
     let obj = daily.as_object().expect("daily root object");
     for key in [
         "period",
+        "granularity",
+        "activeDays",
         "record",
         "conversion",
         "item",
@@ -566,6 +568,8 @@ fn shared_per_cli_pool_and_daily_summary_and_heatmaps() {
     ] {
         assert!(obj.contains_key(key), "Missing key '{key}' in daily --json");
     }
+    assert_eq!(daily["granularity"], "month");
+    assert_eq!(daily["period"].as_str().unwrap().len(), 7); // YYYY-MM default monthly
     let daily_spent = daily["record"]["totalSpentUSD"].as_f64().unwrap();
     assert!((daily_spent - expected_spent).abs() < 1e-9);
     assert_eq!(daily["record"]["totalTokens"], 380_000);
@@ -573,6 +577,30 @@ fn shared_per_cli_pool_and_daily_summary_and_heatmaps() {
     let item_price = daily["item"]["priceUSD"].as_f64().unwrap();
     let exact_units = daily["conversion"]["exactUnits"].as_f64().unwrap();
     assert!((exact_units - (daily_spent / item_price)).abs() < 1e-9);
+
+    // Verify daily day, summary alias, year monthlyBreakdown & summary-period config
+    let day_json_out = env.cmd(&["daily", "day", "--json"]);
+    assert!(day_json_out.status.success());
+    let day_json: Value = serde_json::from_slice(&day_json_out.stdout).expect("valid day JSON");
+    assert_eq!(day_json["granularity"], "day");
+
+    let summary_alias_out = env.cmd(&["summary", "--json"]);
+    assert!(summary_alias_out.status.success());
+    let summary_alias: Value =
+        serde_json::from_slice(&summary_alias_out.stdout).expect("valid summary alias JSON");
+    assert_eq!(summary_alias["granularity"], "month");
+
+    let year_json_out = env.cmd(&["daily", "year", "--json"]);
+    assert!(year_json_out.status.success());
+    let year_json: Value = serde_json::from_slice(&year_json_out.stdout).expect("valid year JSON");
+    assert_eq!(year_json["granularity"], "year");
+    assert_eq!(year_json["monthlyBreakdown"].as_array().unwrap().len(), 12);
+
+    assert!(env.cmd(&["summary-period", "day"]).status.success());
+    assert_eq!(env.status_json()["config"]["summaryPeriod"], "day");
+    assert!(env.cmd(&["summary-period", "month"]).status.success());
+    assert_eq!(env.status_json()["config"]["summaryPeriod"], "month");
+    assert!(!env.cmd(&["summary-period", "invalid"]).status.success());
 
     // Verify daily month & year render GitHub-style Unicode heatmap
     let month_out = env.cmd(&["daily", "month"]);
@@ -678,7 +706,7 @@ fn recalculate_command_reprices_state_and_preserves_cursors() {
     assert!(
         (rec_json["summary"]["newTotalSpentUSD"].as_f64().unwrap() - 1.5625).abs() < 1e-6
     );
-    assert_eq!(rec_json["summary"]["itemCountAfter"], 7); // floor(1.5625 / 0.20) = 7
+    assert_eq!(rec_json["summary"]["itemCountAfter"], 9); // floor(1.5625 / 0.17) = 9
     assert_eq!(
         rec_json["state"]["cursors"][format!("antigravity-cli:{conv_id}")],
         serde_json::json!([1])

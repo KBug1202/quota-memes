@@ -18,7 +18,7 @@ export type PriceSource = 'models-dev' | 'openrouter' | 'litellm-live' | 'litell
 export type PricingRegistryId = 'auto' | 'models-dev' | 'openrouter' | 'litellm';
 export type CurrencyCode = 'USD' | 'VND';
 
-export const DEFAULT_VND_RATE = 25_450;
+export const DEFAULT_VND_RATE = 26_050;
 
 export interface ContextPricingTier {
   thresholdTokens: number;

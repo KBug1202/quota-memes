@@ -52,10 +52,10 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('model-conversion-preview')).toBeInTheDocument();
     expect(screen.getByTestId('recalculate-costs-btn')).toBeInTheDocument();
 
-    // Open Daily tab -> verify GitHub-style Year heatmap, metric toggle, Period switcher & recalculate button
-    await user.click(screen.getByRole('tab', { name: /Daily/i }));
+    // Open Summary tab -> defaults to Month view (daily-month-grid), metric toggle, Period switcher & recalculate button
+    await user.click(screen.getByRole('tab', { name: /Summary/i }));
     expect(screen.getByTestId('daily-heatmap-panel')).toBeInTheDocument();
-    expect(screen.getByTestId('daily-year-heatmap')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-month-grid')).toBeInTheDocument();
     expect(screen.getByTestId('daily-metric-toggle')).toBeInTheDocument();
     expect(screen.getByTestId('daily-metric-cost')).toBeInTheDocument();
     expect(screen.getByTestId('daily-hero-card')).toBeInTheDocument();
@@ -70,10 +70,14 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('display-rain-scope-cli-window')).toBeInTheDocument();
     expect(screen.getByTestId('display-rain-scope-everywhere')).toBeInTheDocument();
     await user.click(screen.getByTestId('display-rain-scope-everywhere'));
-    await user.click(screen.getByRole('tab', { name: /Daily/i }));
+    await user.click(screen.getByRole('tab', { name: /Summary/i }));
 
-    // Switch heatmap metric to Cost / Item and switch period to Month
+    // Switch heatmap metric to Cost / Item and switch period to Year -> 53-week heatmap + 12-month breakdown
     await user.click(screen.getByTestId('daily-metric-cost'));
+    await user.click(screen.getByTestId('daily-period-year'));
+    expect(screen.getByTestId('daily-year-heatmap')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-year-months-grid')).toBeInTheDocument();
+    // Switch back to Month
     await user.click(screen.getByTestId('daily-period-month'));
     expect(screen.getByTestId('daily-month-grid')).toBeInTheDocument();
 
@@ -204,10 +208,24 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('daily-cost-card-cache-write')).toBeInTheDocument();
     expect(screen.getByTestId('daily-cost-card-output')).toBeInTheDocument();
 
-    // Switch metric to Cost / Item -> today's heatmap cell must have non-zero cost heat color
+    // Switch metric to Cost / Item -> today's heatmap cell in Month grid must have non-zero cost heat color
     await user.click(screen.getByTestId('daily-metric-cost'));
     const todayCell = screen.getByTestId(`heatmap-cell-${todayKey}`);
     expect(todayCell.style.backgroundColor).toBe('var(--heat-cost-4)');
+
+    // Clicking a day cell pins that day and shows the return-to-full-month button; clicking it returns to Month view
+    await user.click(todayCell);
+    const clearDayBtn = screen.getByTestId('daily-clear-day-filter');
+    expect(clearDayBtn).toBeInTheDocument();
+    await user.click(clearDayBtn);
+    expect(screen.queryByTestId('daily-clear-day-filter')).not.toBeInTheDocument();
+
+    // Switching to Year shows 12-month cards; clicking current month drills back to Month view
+    await user.click(screen.getByTestId('daily-period-year'));
+    expect(screen.getByTestId('daily-year-months-grid')).toBeInTheDocument();
+    const curMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    await user.click(screen.getByTestId(`year-month-card-${curMonthKey}`));
+    expect(screen.getByTestId('daily-month-grid')).toBeInTheDocument();
 
     // Verify default 30s token poll interval buttons & 1h Daily refresh interval button work
     expect(screen.getByTestId('token-poll-interval-5')).toBeInTheDocument();

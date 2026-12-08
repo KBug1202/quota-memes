@@ -47,7 +47,8 @@ Khi người dùng nhắn yêu cầu chỉnh cài đặt bằng tiếng Việt h
 ### 4. Trạng thái, Tổng kết ngày, Gộp Quota CLI, Bảng giá & Overlay
 - Xem chi phí & hạn mức thật `agy usage`: `quota-meme status`
 - Xem tất cả cửa sổ AI CLI/Desktop đang được theo dõi: `quota-meme apps`
-- Xem tổng kết cuối ngày & lịch heatmap (Ngày / Tháng / Năm): `quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]`
+- Xem tổng hợp token & lịch heatmap (Ngày / Tháng [mặc định] / Năm): `quota-meme daily|summary [month [YYYY-MM]|day [YYYY-MM-DD]|year [YYYY]] [--json]`
+- Đặt kỳ tổng hợp mặc định (`day` / `month` [chuẩn] / `year`): `quota-meme summary-period <day|month|year>`
 - Chọn phạm vi tính token (mặc định tách riêng từng cửa sổ/phiên CLI, hoặc gộp chung theo loại CLI): `quota-meme quota-scope <per-session|per-cli>`
 - Chọn phạm vi hiển thị đồ rơi (mặc định chỉ rơi trong cửa sổ CLI riêng, hoặc rơi thẳng lên mọi màn hình đang xem): `quota-meme rain-scope <cli-window|everywhere>`
 - Bật/tắt tự reset icon lúc 00:00 (lịch sử ngày/tháng/năm vẫn lưu vĩnh viễn): `quota-meme daily-reset <on|off>`

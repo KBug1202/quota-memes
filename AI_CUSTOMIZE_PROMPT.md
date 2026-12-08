@@ -40,8 +40,9 @@ Các lệnh điều khiển có sẵn:
    quota-meme icon <list|hide <key> [nhãn]|show <key|all>>
 4. Bật/tắt từng component tổng thể:
    quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems|showStudioActiveBar|showStudioQuotaCard> <on|off>
-5. Tổng kết cuối ngày, gộp quota CLI & tự động cập nhật giá:
-   quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]
+5. Tổng hợp token theo Ngày / Tháng (chuẩn: từng tháng) / Năm, gộp quota CLI & tự động cập nhật giá:
+   quota-meme daily|summary [month [YYYY-MM]|day [YYYY-MM-DD]|year [YYYY]] [--json]
+   quota-meme summary-period <day|month|year>
    quota-meme quota-scope <per-cli|per-session>
    quota-meme daily-reset <on|off>
    quota-meme daily-summary <on|off|HH:MM>
@@ -91,8 +92,9 @@ Available CLI commands:
    quota-meme icon <list|hide <key> [label]|show <key|all>>
 4. Toggle any UI/overlay component live:
    quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems|showStudioActiveBar|showStudioQuotaCard> <on|off>
-5. Daily summary, shared CLI quota & auto-updating model pricing:
-   quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]
+5. Token summary by Day / Month (default: monthly) / Year, shared CLI quota & auto-updating model pricing:
+   quota-meme daily|summary [month [YYYY-MM]|day [YYYY-MM-DD]|year [YYYY]] [--json]
+   quota-meme summary-period <day|month|year>
    quota-meme quota-scope <per-cli|per-session>
    quota-meme daily-reset <on|off>
    quota-meme daily-summary <on|off|HH:MM>

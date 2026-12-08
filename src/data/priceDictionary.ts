@@ -31,7 +31,7 @@ export const PRICE_DICTIONARY: PriceDictionaryEntry[] = [
     id: 'ram',
     label: 'Thanh RAM 16GB',
     keywords: ['ram', 'ddr4', 'ddr5'],
-    priceVND: 850_000,
+    priceVND: 2_500_000,
   },
   {
     id: 'man-hinh',
@@ -49,13 +49,13 @@ export const PRICE_DICTIONARY: PriceDictionaryEntry[] = [
     id: 'netflix',
     label: 'Gói Netflix tháng',
     keywords: ['netflix'],
-    priceVND: 260_000,
+    priceVND: 273_000,
   },
   {
     id: 'spotify',
     label: 'Spotify Premium tháng',
     keywords: ['spotify'],
-    priceVND: 59_000,
+    priceVND: 65_000,
   },
   {
     id: 'tra-sua',
@@ -79,7 +79,7 @@ export const PRICE_DICTIONARY: PriceDictionaryEntry[] = [
     id: 'banh-mi',
     label: 'Ổ bánh mì thịt',
     keywords: ['bánh mì', 'banh mi'],
-    priceVND: 25_000,
+    priceVND: 30_000,
   },
   {
     id: 'sach',

@@ -16,7 +16,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/hero-overlay-showcase.png" alt="Quota Memes per-window desktop overlay, click-through item rain, and quick settings popup" width="100%" />
+  <img src="docs/screenshots/agy-cli-live-overlay.png" alt="Real Antigravity CLI (agy) session with Quota Memes floating Hao Hao instant noodles overlay and live click-through item rain" width="100%" />
 </p>
 
 ---
@@ -34,22 +34,7 @@
       <img src="docs/screenshots/studio-items-dark.png" alt="Quota Memes Studio Items tab in Dark Theme" width="100%" />
     </td>
   </tr>
-  <tr>
-    <td width="50%" align="center">
-      <strong>Sound Bundles &amp; 4 Isolated Audio Channels</strong><br/><br/>
-      <img src="docs/screenshots/studio-audio.png" alt="Quota Memes Studio Audio tab" width="100%" />
-    </td>
-    <td width="50%" align="center">
-      <strong>Display, Rain Physics &amp; Hidden Icons</strong><br/><br/>
-      <img src="docs/screenshots/studio-display.png" alt="Quota Memes Studio Display tab" width="100%" />
-    </td>
-  </tr>
 </table>
-
-<p align="center">
-  <strong>Multi-Session Tracker, Quota Monitor &amp; Model Pricing</strong><br/><br/>
-  <img src="docs/screenshots/studio-sessions-pricing.png" alt="Quota Memes Studio Sessions and Pricing tab" width="82%" />
-</p>
 
 ---
 
@@ -62,7 +47,7 @@
 - **One-Click Windows Experience**: Double-click **`QuotaMemes.exe`** (or install via **`QuotaMemes-Setup-Windows.exe`** — no Admin/UAC needed) to launch the per-window overlay + **Windows System Tray** + Settings Studio with zero terminal windows.
 - **Shared Per-CLI Quota Pooling (Default)**: All agents, subagents, `/swarm` workers, and sessions inside the same CLI (`Antigravity CLI`, `Claude Code`, `Codex`, `Gemini CLI`) pool into one unified quota counter on every window of that CLI, with a 1-click switch to inspect per-session details.
 - **Separate Input / Cache Write / Cache Read / Output Pricing & Long-Context Tiers**: Accurately prices each token bucket separately across **64+ curated AI models** (Google, Anthropic, OpenAI, DeepSeek, xAI) with long-context threshold tiers (`>100k`, `>200k`, `>272k`), automatic continuous price sync (`models.dev`, `OpenRouter`, `LiteLLM`, default `24h`), official pricing reference links, **Offline Mode** kill switch, and non-destructive **`quota-meme recalculate --sync`** to re-price historical data & hot-reload live overlays without stopping running processes.
-- **End-of-Day Summary & GitHub-Style Contribution Heatmap**: Accessible right next to **Items** (with a header shortcut & live today-spend badge), featuring daily, monthly, and yearly heatmaps (defaulting to **Cost / Items**, toggleable to **Tokens**), 4-column token+cost breakdown cards (Input / Cache Read / Cache Write / Output with share %), lossless live conversion into your selected item, streaks, configurable auto-refresh (`15m`–`24h`, default `1h`, plus manual refresh), automatic `22:00` end-of-day notification (with yesterday catch-up), optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily [today|month|year]`.
+- **Day / Month (Default) / Year Token Aggregation & Heatmap**: Accessible right next to **Items** (with a header shortcut & live current-month spend badge), aggregating tokens, 4-column split costs (Input / Cache Read / Cache Write / Output with share %), per-CLI & per-model breakdowns, and lossless item conversions by **Day**, **Month (default)**, or **Year** (with 12-month drilldown cards & 53-week GitHub-style heatmap), streaks, configurable auto-refresh (`15m`–`24h`, default `1h`), automatic `22:00` end-of-day notification, optional `00:00` midnight icon reset (history preserved forever), and terminal `quota-meme daily|summary [month|day|year]`.
 - **Fast Bilingual Item Search & Lossless Switching**: Search built-in and custom items in Vietnamese or English (accent-insensitive), import custom images, and switch items anytime without losing accumulated spend.
 
 ### Windows 11 / 10 (Recommended for Everyone)

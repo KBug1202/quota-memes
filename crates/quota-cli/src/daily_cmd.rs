@@ -1,12 +1,12 @@
 use crate::commands::{notify_config_changed, parse_on_off};
 use chrono::{Datelike, Local, NaiveDate};
 use quota_core::daily::{
-    aggregate_period, compute_daily_conversion, compute_heatmap_level, load_daily_history,
-    local_date_today, local_date_yesterday,
+    aggregate_period, aggregate_year_by_month, compute_daily_conversion, compute_heatmap_level,
+    count_active_days, load_daily_history, local_date_today, local_date_yesterday,
 };
 use quota_core::models::{
     CatalogItem, CurrencyCode, DailyBreakdownEntry, DailyConversionMetrics, DailyHistoryFile,
-    DailyUsageRecord, LanguageCode, QuotaScope, RainScope,
+    DailyUsageRecord, LanguageCode, MonthlySummaryRow, QuotaScope, RainScope, SummaryPeriod,
 };
 use quota_core::pricing_math::{format_compact_tokens, format_money};
 use quota_core::storage::{
@@ -27,11 +27,15 @@ enum DailyView {
 #[serde(rename_all = "camelCase")]
 struct DailyJson<'a> {
     period: &'a str,
+    granularity: &'a str,
+    active_days: u32,
     record: &'a DailyUsageRecord,
     conversion: &'a DailyConversionMetrics,
     item: &'a CatalogItem,
     currency: CurrencyCode,
     vnd_rate: f64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    monthly_breakdown: Vec<MonthlySummaryRow>,
     history: &'a DailyHistoryFile,
 }
 
@@ -191,11 +195,39 @@ pub fn handle_daily(args: &[String]) -> i32 {
         .map(String::as_str)
         .collect();
 
+    let data_dir = get_data_dir();
+    let config = load_plugin_config(&data_dir);
+    let item = get_active_catalog_item(&config, &data_dir);
+    let history = load_daily_history(&data_dir);
+
+    let now = Local::now();
     let view = match pos.first().copied() {
-        None | Some("today") => DailyView::Day(local_date_today()),
+        None => match config.summary_period {
+            SummaryPeriod::Day => DailyView::Day(local_date_today()),
+            SummaryPeriod::Month => {
+                let y = now.year();
+                let m = now.month();
+                DailyView::Month(y, m, format!("{y:04}-{m:02}"))
+            }
+            SummaryPeriod::Year => {
+                let y = now.year();
+                DailyView::Year(y, format!("{y:04}"))
+            }
+        },
+        Some("day") => match pos.get(1).copied() {
+            None | Some("today") => DailyView::Day(local_date_today()),
+            Some("yesterday") => DailyView::Day(local_date_yesterday()),
+            Some(raw_date) if NaiveDate::parse_from_str(raw_date, "%Y-%m-%d").is_ok() => {
+                DailyView::Day(raw_date.to_string())
+            }
+            _ => {
+                eprintln!("Usage: quota-meme daily day [today | yesterday | YYYY-MM-DD] [--json]");
+                return 1;
+            }
+        },
+        Some("today") => DailyView::Day(local_date_today()),
         Some("yesterday") => DailyView::Day(local_date_yesterday()),
         Some("month") => {
-            let now = Local::now();
             if let Some(arg) = pos.get(1) {
                 let Some((y, m)) = parse_year_month(arg) else {
                     eprintln!("Usage: quota-meme daily month [YYYY-MM] [--json]");
@@ -209,7 +241,6 @@ pub fn handle_daily(args: &[String]) -> i32 {
             }
         }
         Some("year") => {
-            let now = Local::now();
             if let Some(arg) = pos.get(1) {
                 let Ok(y) = arg.parse::<i32>() else {
                     eprintln!("Usage: quota-meme daily year [YYYY] [--json]");
@@ -225,24 +256,24 @@ pub fn handle_daily(args: &[String]) -> i32 {
                 DailyView::Year(y, format!("{y:04}"))
             }
         }
-        Some(raw_date) => {
-            if NaiveDate::parse_from_str(raw_date, "%Y-%m-%d").is_ok() {
-                DailyView::Day(raw_date.to_string())
+        Some(raw) => {
+            if NaiveDate::parse_from_str(raw, "%Y-%m-%d").is_ok() {
+                DailyView::Day(raw.to_string())
+            } else if let Some((y, m)) = parse_year_month(raw) {
+                DailyView::Month(y, m, format!("{y:04}-{m:02}"))
+            } else if raw.len() == 4 && raw.parse::<i32>().is_ok() {
+                let y: i32 = raw.parse().unwrap();
+                DailyView::Year(y, format!("{y:04}"))
             } else {
                 eprintln!(
-                    "Usage: quota-meme daily [today | yesterday | YYYY-MM-DD | month [YYYY-MM] | year [YYYY]] [--json]"
+                    "Usage: quota-meme daily [month [YYYY-MM] | day [today|yesterday|YYYY-MM-DD] | year [YYYY]] [--json]"
                 );
                 return 1;
             }
         }
     };
 
-    let data_dir = get_data_dir();
-    let config = load_plugin_config(&data_dir);
-    let item = get_active_catalog_item(&config, &data_dir);
-    let history = load_daily_history(&data_dir);
-
-    let (period, record) = match &view {
+    let (granularity, period, record, active_days, monthly_breakdown) = match &view {
         DailyView::Day(date) => {
             let rec = history
                 .days
@@ -252,10 +283,27 @@ pub fn handle_daily(args: &[String]) -> i32 {
                     date: date.clone(),
                     ..Default::default()
                 });
-            (date.clone(), rec)
+            let active = if rec.total_tokens > 0 || rec.total_spent_usd > 0.0 {
+                1
+            } else {
+                0
+            };
+            ("day", date.clone(), rec, active, Vec::new())
         }
-        DailyView::Month(_, _, ym) => (ym.clone(), aggregate_period(&history, ym)),
-        DailyView::Year(_, yyyy) => (yyyy.clone(), aggregate_period(&history, yyyy)),
+        DailyView::Month(_, _, ym) => (
+            "month",
+            ym.clone(),
+            aggregate_period(&history, ym),
+            count_active_days(&history, ym),
+            Vec::new(),
+        ),
+        DailyView::Year(y, yyyy) => (
+            "year",
+            yyyy.clone(),
+            aggregate_period(&history, yyyy),
+            count_active_days(&history, yyyy),
+            aggregate_year_by_month(&history, *y),
+        ),
     };
 
     let conversion = compute_daily_conversion(record.total_spent_usd, item.price_usd);
@@ -263,11 +311,14 @@ pub fn handle_daily(args: &[String]) -> i32 {
     if as_json {
         let payload = DailyJson {
             period: &period,
+            granularity,
+            active_days,
             record: &record,
             conversion: &conversion,
             item: &item,
             currency: config.currency,
             vnd_rate: config.vnd_rate,
+            monthly_breakdown,
             history: &history,
         };
         if let Ok(json) = serde_json::to_string_pretty(&payload) {
@@ -303,7 +354,15 @@ pub fn handle_daily(args: &[String]) -> i32 {
     };
 
     if is_en {
-        println!("◆ DAILY SUMMARY · {period}");
+        match &view {
+            DailyView::Day(_) => println!("◆ DAILY SUMMARY · {period}"),
+            DailyView::Month(_, _, _) => {
+                println!("◆ MONTHLY SUMMARY · {period} ({active_days} active days)")
+            }
+            DailyView::Year(_, _) => {
+                println!("◆ YEARLY SUMMARY · {period} ({active_days} active days)")
+            }
+        }
         println!(
             "  Converted: {:.2} {} (+{} items)",
             conversion.exact_units, localized_item_name, conversion.whole_count
@@ -335,7 +394,15 @@ pub fn handle_daily(args: &[String]) -> i32 {
             );
         }
     } else {
-        println!("◆ TỔNG KẾT QUOTA · {period}");
+        match &view {
+            DailyView::Day(_) => println!("◆ TỔNG HỢP THEO NGÀY · {period}"),
+            DailyView::Month(_, _, _) => {
+                println!("◆ TỔNG HỢP THEO THÁNG · {period} ({active_days} ngày hoạt động)")
+            }
+            DailyView::Year(_, _) => {
+                println!("◆ TỔNG HỢP THEO NĂM · {period} ({active_days} ngày hoạt động)")
+            }
+        }
         println!(
             "  Quy đổi:  {:.2} {} (+{} món)",
             conversion.exact_units, localized_item_name, conversion.whole_count
@@ -409,10 +476,86 @@ pub fn handle_daily(args: &[String]) -> i32 {
 
     match view {
         DailyView::Month(y, m, ym) => print_month_heatmap(&history, y, m, &ym, config.language),
-        DailyView::Year(y, yyyy) => print_year_heatmap(&history, y, &yyyy, config.language),
+        DailyView::Year(y, yyyy) => {
+            let active_months: Vec<&MonthlySummaryRow> = monthly_breakdown
+                .iter()
+                .filter(|m| m.total_tokens > 0 || m.total_spent_usd > 0.0)
+                .collect();
+            if !active_months.is_empty() {
+                println!();
+                if is_en {
+                    println!("  Monthly Breakdown ({yyyy}):");
+                } else {
+                    println!("  Tổng hợp theo từng tháng ({yyyy}):");
+                }
+                for m in active_months {
+                    let m_conv = compute_daily_conversion(m.total_spent_usd, item.price_usd);
+                    let m_money = format_money(m.total_spent_usd, config.currency, config.vnd_rate);
+                    if is_en {
+                        println!(
+                            "    {}  {} · {} tok · +{:.0} {} ({}d)",
+                            m.month,
+                            m_money,
+                            format_compact_tokens(m.total_tokens as f64),
+                            m_conv.whole_count as f64,
+                            localized_item_name,
+                            m.active_days
+                        );
+                    } else {
+                        println!(
+                            "    {}  {} · {} token · +{} {} ({} ngày)",
+                            m.month,
+                            m_money,
+                            format_compact_tokens(m.total_tokens as f64),
+                            m_conv.whole_count,
+                            localized_item_name,
+                            m.active_days
+                        );
+                    }
+                }
+            }
+            print_year_heatmap(&history, y, &yyyy, config.language);
+        }
         DailyView::Day(_) => {}
     }
 
+    0
+}
+
+pub fn handle_summary_period(args: &[String]) -> i32 {
+    let data_dir = get_data_dir();
+    let mut cfg = load_plugin_config(&data_dir);
+    let Some(raw_arg) = args.first() else {
+        let cur = cfg.summary_period.as_str();
+        if cfg.language == LanguageCode::En {
+            println!("Current summaryPeriod = {cur} (day | month | year).");
+        } else {
+            println!("Kỳ tổng hợp mặc định hiện tại: {cur} (day | month | year).");
+        }
+        return 0;
+    };
+
+    let raw = raw_arg.trim().to_lowercase();
+    let period = match raw.as_str() {
+        "day" | "daily" | "ngay" | "ngày" => SummaryPeriod::Day,
+        "month" | "monthly" | "thang" | "tháng" => SummaryPeriod::Month,
+        "year" | "yearly" | "nam" | "năm" => SummaryPeriod::Year,
+        _ => {
+            eprintln!("Usage: quota-meme summary-period <day | month | year>");
+            return 1;
+        }
+    };
+
+    cfg.summary_period = period;
+    let _ = save_plugin_config(&cfg, &data_dir);
+    notify_config_changed(&data_dir);
+
+    let canonical = period.as_str();
+    if cfg.language == LanguageCode::En {
+        println!("Set summaryPeriod = {canonical}.");
+    } else {
+        println!("Đã đặt kỳ tổng hợp mặc định: {canonical}.");
+    }
     0
 }
 

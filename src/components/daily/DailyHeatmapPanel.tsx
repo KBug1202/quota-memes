@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CalendarDays,
@@ -22,16 +22,18 @@ import type {
   PluginConfig,
   QuotaScope,
   RainScope,
+  SummaryPeriod,
 } from '../../engine/cliAdapters/types';
 import { computeLiveItemMetrics } from '../../engine/accumulator';
 import { resolveCliModelPricing } from '../../engine/cliModelMapper';
+import { aggregateDailyPeriod, aggregateYearByMonth } from '../../engine/dailyHistory';
 import { calculateCostReceipt, formatMoney } from '../../engine/pricingMath';
 import { getLocalizedItemName, type StudioStrings } from '../../i18n/translations';
 import type { CatalogItem, LanguageCode } from '../../types/models';
 import { getItemImagePath } from '../items/ItemSvgArt';
 import { Badge, Button, Panel, ToggleSwitch } from '../ui';
 
-type HeatmapPeriod = 'year' | 'month' | 'day';
+type HeatmapPeriod = SummaryPeriod;
 type HeatmapMetric = 'tokens' | 'cost';
 
 export interface DailyHeatmapPanelProps {
@@ -143,15 +145,66 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
   isRecalculatingDaily = false,
 }: DailyHeatmapPanelProps) {
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
-  const [period, setPeriod] = useState<HeatmapPeriod>('year');
+  const [period, setPeriod] = useState<HeatmapPeriod>(config.summaryPeriod ?? 'month');
   const [metric, setMetric] = useState<HeatmapMetric>('cost');
   const [anchorDate, setAnchorDate] = useState<string>(todayKey);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
+  const [inspectedDay, setInspectedDay] = useState<string | null>(null);
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (config.summaryPeriod && config.summaryPeriod !== period) {
+      setPeriod(config.summaryPeriod);
+    }
+  }, [config.summaryPeriod]);
+
+  const handleSelectPeriod = (next: HeatmapPeriod) => {
+    setPeriod(next);
+    setHoveredDate(null);
+    if (next === 'day') {
+      const target = inspectedDay ?? selectedDate ?? todayKey;
+      setSelectedDate(target);
+      setAnchorDate(target);
+    } else {
+      setInspectedDay(null);
+    }
+    if (config.summaryPeriod !== next) {
+      onUpdateConfig({ summaryPeriod: next });
+    }
+  };
+
   const daysMap = history?.days ?? {};
-  const focusedDate = hoveredDate ?? selectedDate;
-  const focusedRecord: DailyUsageRecord | undefined = daysMap[focusedDate];
+  const anchorObj = useMemo(() => parseDateKey(anchorDate), [anchorDate]);
+  const anchorYear = anchorObj.getFullYear();
+  const anchorMonth = anchorObj.getMonth();
+  const yearPrefix = `${anchorYear}`;
+  const monthPrefix = `${anchorYear}-${pad2(anchorMonth + 1)}`;
+
+  const periodAggRecord = useMemo<DailyUsageRecord | undefined>(() => {
+    if (period === 'day') return daysMap[selectedDate];
+    if (period === 'month') return aggregateDailyPeriod(daysMap, monthPrefix);
+    return aggregateDailyPeriod(daysMap, yearPrefix);
+  }, [daysMap, monthPrefix, period, selectedDate, yearPrefix]);
+
+  const activeDrillDay = period === 'day' ? selectedDate : (hoveredDate ?? inspectedDay);
+  const focusedDate =
+    activeDrillDay ?? (period === 'month' ? monthPrefix : yearPrefix);
+  const focusedRecord: DailyUsageRecord | undefined = activeDrillDay
+    ? daysMap[activeDrillDay]
+    : periodAggRecord;
+
+  const yearMonthlyRows = useMemo(
+    () => aggregateYearByMonth(daysMap, anchorYear),
+    [anchorYear, daysMap],
+  );
+  const maxMonthVal = useMemo(() => {
+    let max = 0;
+    for (const row of yearMonthlyRows) {
+      const v = metric === 'tokens' ? row.record.totalTokens : row.record.totalCostUSD;
+      if (v > max) max = v;
+    }
+    return max;
+  }, [metric, yearMonthlyRows]);
 
   const activeItemLabel = getLocalizedItemName(activeItem, lang);
   const activeImgSrc =
@@ -160,9 +213,6 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
     getItemImagePath(activeItem.svgId);
 
   // Build 53-week GitHub-style calendar grid for the anchor year
-  const anchorObj = useMemo(() => parseDateKey(anchorDate), [anchorDate]);
-  const anchorYear = anchorObj.getFullYear();
-  const anchorMonth = anchorObj.getMonth();
 
   const yearGrid = useMemo(() => {
     const jan1 = new Date(anchorYear, 0, 1);
@@ -256,18 +306,28 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
   }, [anchorMonth, anchorYear, daysMap, metric, period, selectedDate, todayKey]);
 
   const handleNavigate = (dir: -1 | 1) => {
+    setHoveredDate(null);
     if (period === 'year') {
       const next = new Date(anchorYear + dir, anchorMonth, 1);
       setAnchorDate(toLocalDateKey(next));
+      setInspectedDay(null);
     } else if (period === 'month') {
       const next = new Date(anchorYear, anchorMonth + dir, 1);
       setAnchorDate(toLocalDateKey(next));
+      setInspectedDay(null);
     } else {
       const next = addDays(parseDateKey(selectedDate), dir);
       const nextKey = toLocalDateKey(next);
       setSelectedDate(nextKey);
       setAnchorDate(nextKey);
     }
+  };
+
+  const handleJumpCurrent = () => {
+    setHoveredDate(null);
+    setInspectedDay(null);
+    setAnchorDate(todayKey);
+    setSelectedDate(todayKey);
   };
 
   const periodHeading = useMemo(() => {
@@ -418,20 +478,20 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
         variant="cream"
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Period Switcher */}
+            {/* Period Switcher: Day / Month (default) / Year */}
             <div className="flex items-center rounded-lg border-2 border-[var(--ink-primary)] bg-[var(--paper-ivory)] p-0.5">
               {(
                 [
-                  { id: 'year', label: t.dailyPeriodYear },
-                  { id: 'month', label: t.dailyPeriodMonth },
                   { id: 'day', label: t.dailyPeriodDay },
+                  { id: 'month', label: t.dailyPeriodMonth },
+                  { id: 'year', label: t.dailyPeriodYear },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   data-testid={`daily-period-${item.id}`}
-                  onClick={() => setPeriod(item.id)}
+                  onClick={() => handleSelectPeriod(item.id)}
                   className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold transition-colors ${
                     period === item.id
                       ? 'bg-[var(--gold-main)] text-[#241C14]'
@@ -542,6 +602,15 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                 data-testid="daily-nav-next"
                 className="!px-2"
               />
+              <Button
+                variant="paper"
+                size="sm"
+                onClick={handleJumpCurrent}
+                data-testid="daily-nav-current"
+                className="!px-2 !py-0.5 text-[10px]"
+              >
+                {t.dailyJumpCurrent}
+              </Button>
             </div>
 
             {/* Intensity Legend */}
@@ -607,14 +676,18 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                           const level = cell.inYear
                             ? computeIntensityLevel(val, periodStats.maxVal)
                             : 0;
-                          const isSelected = cell.dateKey === selectedDate;
+                          const isSelected = cell.dateKey === inspectedDay;
                           return (
                             <button
                               key={cell.dateKey}
                               type="button"
                               disabled={!cell.inYear}
                               onClick={() => {
-                                if (cell.inYear) setSelectedDate(cell.dateKey);
+                                if (cell.inYear) {
+                                  setInspectedDay((prev) =>
+                                    prev === cell.dateKey ? null : cell.dateKey,
+                                  );
+                                }
                               }}
                               onMouseEnter={() => {
                                 if (cell.inYear) setHoveredDate(cell.dateKey);
@@ -648,6 +721,74 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
             </div>
           )}
 
+          {/* YEAR VIEW: 12-Month Breakdown Grid */}
+          {period === 'year' && (
+            <div
+              data-testid="daily-year-months-grid"
+              className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-ivory)] p-2.5 space-y-2"
+            >
+              <div className="flex items-center justify-between text-[11px] font-extrabold text-[var(--ink-secondary)]">
+                <span>{t.dailyMonthlyBreakdownTitle}</span>
+                <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">
+                  {anchorYear}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-6">
+                {yearMonthlyRows.map((row) => {
+                  const val =
+                    metric === 'tokens' ? row.record.totalTokens : row.record.totalCostUSD;
+                  const level = computeIntensityLevel(val, maxMonthVal);
+                  const monthItems = computeLiveItemMetrics(
+                    row.record.totalCostUSD,
+                    activeItem.priceUSD,
+                  ).count;
+                  const hasActivity = row.record.totalTokens > 0 || row.record.totalCostUSD > 0;
+                  return (
+                    <button
+                      key={row.monthKey}
+                      type="button"
+                      data-testid={`year-month-card-${row.monthKey}`}
+                      onClick={() => {
+                        setAnchorDate(`${row.monthKey}-01`);
+                        setInspectedDay(null);
+                        setHoveredDate(null);
+                        handleSelectPeriod('month');
+                      }}
+                      className="flex flex-col justify-between rounded-lg border-2 border-[var(--ink-hairline)] p-2 text-left transition-colors hover:border-[var(--ink-primary)]"
+                      style={{ backgroundColor: getHeatColorVar(level, metric) }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-black text-[var(--ink-primary)]">
+                          {t.dailyMonthsShort[row.monthIndex] ?? pad2(row.monthIndex + 1)}
+                        </span>
+                        {row.activeDays > 0 ? (
+                          <span className="font-mono-num text-[9px] font-bold text-[var(--ink-muted)]">
+                            {row.activeDays}d
+                          </span>
+                        ) : null}
+                      </div>
+                      {hasActivity ? (
+                        <div className="mt-1 space-y-0.5 leading-tight">
+                          <div className="truncate font-mono-num text-[10px] font-black text-[var(--ink-primary)]">
+                            {formatMoney(row.record.totalCostUSD, config.currency, config.vndRate)}
+                          </div>
+                          <div className="truncate font-mono-num text-[9px] font-bold text-[var(--ink-secondary)]">
+                            {formatCompactTokens(row.record.totalTokens)}
+                            {monthItems > 0 ? ` · +${monthItems}` : ''}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-1 font-mono-num text-[9px] font-bold text-[var(--ink-muted)]">
+                          0
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* MONTH VIEW: Calendar Grid with Per-Day Token & Item Badge */}
           {period === 'month' && (
             <div
@@ -672,7 +813,7 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                       : rec.totalCostUSD
                     : 0;
                   const level = computeIntensityLevel(val, periodStats.maxVal);
-                  const isSelected = cell.dateKey === selectedDate;
+                  const isSelected = cell.dateKey === inspectedDay;
                   const dayItems = rec
                     ? computeLiveItemMetrics(rec.totalCostUSD, activeItem.priceUSD).count
                     : 0;
@@ -680,7 +821,12 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                     <button
                       key={cell.dateKey}
                       type="button"
-                      onClick={() => setSelectedDate(cell.dateKey!)}
+                      data-testid={`heatmap-cell-${cell.dateKey}`}
+                      onClick={() =>
+                        setInspectedDay((prev) =>
+                          prev === cell.dateKey ? null : cell.dateKey!,
+                        )
+                      }
                       onMouseEnter={() => setHoveredDate(cell.dateKey!)}
                       className={`flex h-14 flex-col justify-between rounded-lg border-2 p-1.5 text-left transition-colors ${
                         isSelected
@@ -727,12 +873,31 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--ink-muted)]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold text-[var(--ink-muted)]">
                     <Calendar size={12} strokeWidth={2.2} />
-                    <span>{t.dailyHeroTitle}</span>
+                    <span>
+                      {activeDrillDay
+                        ? t.dailyHeroTitleDay
+                        : period === 'month'
+                          ? t.dailyHeroTitleMonth
+                          : t.dailyHeroTitleYear}
+                    </span>
                     <Badge variant="paper">
                       <span className="font-mono-num text-[10px]">{focusedDate}</span>
                     </Badge>
+                    {period !== 'day' && inspectedDay ? (
+                      <button
+                        type="button"
+                        data-testid="daily-clear-day-filter"
+                        onClick={() => {
+                          setInspectedDay(null);
+                          setHoveredDate(null);
+                        }}
+                        className="rounded-md border border-[var(--ink-primary)] bg-[var(--paper-cream)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--ink-primary)] hover:bg-[var(--gold-main)] hover:text-[#241C14]"
+                      >
+                        {period === 'month' ? t.dailyBackToMonth : t.dailyBackToYear}
+                      </button>
+                    ) : null}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
                     <span
@@ -763,7 +928,11 @@ export const DailyHeatmapPanel = memo(function DailyHeatmapPanel({
 
             {!focusedRecord || (focusedRecord.totalTokens === 0 && focusedRecord.totalCostUSD === 0) ? (
               <p className="rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] px-3 py-2.5 text-center text-xs font-bold text-[var(--ink-muted)]">
-                {t.dailyNoActivity}
+                {activeDrillDay
+                  ? t.dailyNoActivity
+                  : period === 'month'
+                    ? t.dailyNoActivityMonth
+                    : t.dailyNoActivityYear}
               </p>
             ) : (
               <div className="space-y-3">

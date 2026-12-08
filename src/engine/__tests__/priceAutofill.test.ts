@@ -9,13 +9,22 @@ describe('defaultItems & 3-tier priceAutofill (AC 4)', () => {
     expect(categories).toEqual(new Set(['tech', 'gaming', 'lifestyle', 'food']));
 
     const priceById = Object.fromEntries(DEFAULT_ITEMS.map((item) => [item.id, item.priceUSD]));
+    expect(priceById['su-57']).toBe(40_000_000);
+    expect(priceById['t90m-tank']).toBe(4_500_000);
+    expect(priceById['brass-bullet']).toBe(0.5);
+    expect(priceById['rtx-5090']).toBe(1_999);
+    expect(priceById['ram-ddr5-16gb']).toBe(199);
+    expect(priceById['xbox-5']).toBe(799.99);
+    expect(priceById['mercedes-benz']).toBe(63_900);
     expect(priceById['gta-6']).toBe(79.99);
-    expect(priceById['quan-huy']).toBe(0.0196);
+    expect(priceById['quan-huy']).toBe(0.0192);
     expect(priceById['valorant-vp']).toBe(0.0105);
-    expect(priceById['robux']).toBe(0.0125);
+    expect(priceById['robux']).toBe(0.01);
     expect(priceById['primogem']).toBe(0.0165);
     expect(priceById['vbucks']).toBe(0.0112);
     expect(priceById['pubg-uc']).toBe(0.0165);
+    expect(priceById['pho-viet']).toBe(1.92);
+    expect(priceById['mi-hao-hao']).toBe(0.17);
   });
 
   it('Tier 1 Regex: extracts USD, k, triệu/tr, and đ/vnd formats accurately', () => {

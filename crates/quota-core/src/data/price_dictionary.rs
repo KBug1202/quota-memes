@@ -35,7 +35,7 @@ pub fn price_dictionary() -> &'static [PriceDictionaryEntry] {
             id: "ram",
             label: "Thanh RAM 16GB",
             keywords: &["ram", "ddr4", "ddr5"],
-            price_vnd: Some(850_000.0),
+            price_vnd: Some(2_500_000.0),
             price_usd: None,
         },
         PriceDictionaryEntry {
@@ -56,14 +56,14 @@ pub fn price_dictionary() -> &'static [PriceDictionaryEntry] {
             id: "netflix",
             label: "Gói Netflix tháng",
             keywords: &["netflix"],
-            price_vnd: Some(260_000.0),
+            price_vnd: Some(273_000.0),
             price_usd: None,
         },
         PriceDictionaryEntry {
             id: "spotify",
             label: "Spotify Premium tháng",
             keywords: &["spotify"],
-            price_vnd: Some(59_000.0),
+            price_vnd: Some(65_000.0),
             price_usd: None,
         },
         PriceDictionaryEntry {
@@ -91,7 +91,7 @@ pub fn price_dictionary() -> &'static [PriceDictionaryEntry] {
             id: "banh-mi",
             label: "Ổ bánh mì thịt",
             keywords: &["bánh mì", "banh mi"],
-            price_vnd: Some(25_000.0),
+            price_vnd: Some(30_000.0),
             price_usd: None,
         },
         PriceDictionaryEntry {

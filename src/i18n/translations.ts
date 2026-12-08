@@ -267,7 +267,16 @@ export interface StudioStrings {
   dailyLess: string;
   dailyMore: string;
   dailyHeroTitle: string;
+  dailyHeroTitleDay: string;
+  dailyHeroTitleMonth: string;
+  dailyHeroTitleYear: string;
+  dailyBackToMonth: string;
+  dailyBackToYear: string;
+  dailyJumpCurrent: string;
+  dailyMonthlyBreakdownTitle: string;
   dailyNoActivity: string;
+  dailyNoActivityMonth: string;
+  dailyNoActivityYear: string;
   dailyBreakdownCli: string;
   dailyBreakdownModel: string;
   dailyInputLabel: string;
@@ -534,7 +543,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     tokenPollIntervalDesc: 'Quét log token theo từng đợt để nhẹ máy và tránh làm mới UI liên tục (mặc định 30s; vẫn tự chốt khi AI kết thúc lượt).',
     dailyRefreshIntervalLabel: 'Chu kỳ tự làm mới Heatmap',
     dailyRefreshIntervalDesc: 'Tự động cập nhật lịch nhiệt định kỳ để tiết kiệm CPU (mặc định 1h; vẫn có thể bấm Làm mới bất cứ lúc nào).',
-    dailyPanelTitle: 'Tổng kết & Bản đồ nhiệt Token',
+    dailyPanelTitle: 'Tổng hợp Token theo Ngày / Tháng / Năm',
     dailyPeriodYear: 'Năm',
     dailyPeriodMonth: 'Tháng',
     dailyPeriodDay: 'Ngày',
@@ -548,7 +557,16 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailyLess: 'Ít',
     dailyMore: 'Nhiều',
     dailyHeroTitle: 'Chi tiết ngày đang chọn',
+    dailyHeroTitleDay: 'Tổng hợp ngày đang chọn',
+    dailyHeroTitleMonth: 'Tổng hợp tháng đang chọn',
+    dailyHeroTitleYear: 'Tổng hợp năm đang chọn',
+    dailyBackToMonth: 'Xem cả tháng',
+    dailyBackToYear: 'Xem cả năm',
+    dailyJumpCurrent: 'Hiện tại',
+    dailyMonthlyBreakdownTitle: 'Tổng hợp theo từng tháng',
     dailyNoActivity: 'Chưa có token nào được ghi nhận trong ngày này.',
+    dailyNoActivityMonth: 'Chưa có token nào được ghi nhận trong tháng này.',
+    dailyNoActivityYear: 'Chưa có token nào được ghi nhận trong năm này.',
     dailyBreakdownCli: 'Phân bổ theo CLI / App',
     dailyBreakdownModel: 'Phân bổ theo Model AI',
     dailyInputLabel: 'Input (Đọc)',
@@ -605,7 +623,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     tabDisplay: 'Display',
     tabCustomize: 'Customize & AI',
     tabSessions: 'Sessions & Pricing',
-    tabDaily: 'Daily',
+    tabDaily: 'Summary',
     tabPolicy: 'Policy',
     perItem: '/ item',
     spent: 'Spent',
@@ -816,7 +834,7 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     tokenPollIntervalDesc: 'Batches token log scans on a schedule to save CPU and avoid constant UI refreshes (default 30s; still captures turn-end Stop events).',
     dailyRefreshIntervalLabel: 'Heatmap auto-refresh',
     dailyRefreshIntervalDesc: 'Auto-refreshes the heatmap on a schedule to save CPU (default 1h; you can always click Refresh anytime).',
-    dailyPanelTitle: 'Daily Summary & Token Heatmap',
+    dailyPanelTitle: 'Token Summary (Day / Month / Year)',
     dailyPeriodYear: 'Year',
     dailyPeriodMonth: 'Month',
     dailyPeriodDay: 'Day',
@@ -830,7 +848,16 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     dailyLess: 'Less',
     dailyMore: 'More',
     dailyHeroTitle: 'Selected Day Breakdown',
+    dailyHeroTitleDay: 'Selected Day Summary',
+    dailyHeroTitleMonth: 'Selected Month Summary',
+    dailyHeroTitleYear: 'Selected Year Summary',
+    dailyBackToMonth: 'Full month',
+    dailyBackToYear: 'Full year',
+    dailyJumpCurrent: 'Current',
+    dailyMonthlyBreakdownTitle: 'Monthly Breakdown',
     dailyNoActivity: 'No AI token activity recorded for this day.',
+    dailyNoActivityMonth: 'No AI token activity recorded for this month.',
+    dailyNoActivityYear: 'No AI token activity recorded for this year.',
     dailyBreakdownCli: 'Breakdown by CLI / App',
     dailyBreakdownModel: 'Breakdown by AI Model',
     dailyInputLabel: 'Input (Read)',
@@ -893,7 +920,8 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
       '  quota-meme always-show <on|off> | quota-meme offline <on|off> | quota-meme fall <80-500|bottom>',
       '  quota-meme icon-size <44-112> | quota-meme icon-opacity <35-100>',
       '  quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems> <on|off>',
-      '  quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]',
+      '  quota-meme daily|summary [month [YYYY-MM]|day [YYYY-MM-DD]|year [YYYY]] [--json]',
+      '  quota-meme summary-period <day|month|year>',
       '  quota-meme quota-scope <per-cli|per-session> | quota-meme daily-reset <on|off> | quota-meme daily-summary <on|off|HH:MM>',
       '  quota-meme auto-sync <on|off> | quota-meme sync-interval <15-10080>',
       '  quota-meme recalculate [--sync] [--no-transcripts] [--json]',
@@ -915,7 +943,8 @@ export function buildAiCustomizePrompt(lang: LanguageCode, config?: PluginConfig
     '  quota-meme always-show <on|off> | quota-meme offline <on|off> | quota-meme fall <80-500|bottom>',
     '  quota-meme icon-size <44-112> | quota-meme icon-opacity <35-100>',
     '  quota-meme component <showCountBadge|showHoverRing|showFadedBase|showRainEffect|showQuickPopupAudio|showQuickPopupFall|showQuickPopupItems> <on|off>',
-    '  quota-meme daily [today|yesterday|YYYY-MM-DD|month|year] [--json]',
+    '  quota-meme daily|summary [month [YYYY-MM]|day [YYYY-MM-DD]|year [YYYY]] [--json]',
+      '  quota-meme summary-period <day|month|year>',
     '  quota-meme quota-scope <per-cli|per-session> | quota-meme daily-reset <on|off> | quota-meme daily-summary <on|off|HH:MM>',
     '  quota-meme auto-sync <on|off> | quota-meme sync-interval <15-10080>',
     '  quota-meme recalculate [--sync] [--no-transcripts] [--json]',

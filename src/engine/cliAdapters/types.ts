@@ -98,6 +98,7 @@ export interface UsageQuotaSnapshot {
 
 export type QuotaScope = 'per-cli' | 'per-session';
 export type RainScope = 'cli-window' | 'everywhere';
+export type SummaryPeriod = 'day' | 'month' | 'year';
 
 export interface DailyBreakdownEntry {
   label?: string;
@@ -170,6 +171,7 @@ export interface PluginConfig {
   hiddenIcons: Record<string, string>;
   quotaScope?: QuotaScope;
   rainScope?: RainScope;
+  summaryPeriod?: SummaryPeriod;
   dailyResetOverlayAtMidnight?: boolean;
   dailySummaryEnabled?: boolean;
   dailySummaryHour?: number;

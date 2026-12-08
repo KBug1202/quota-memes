@@ -40,7 +40,7 @@ describe('pricingMath', () => {
   });
 
   it('converts USD to VND and formats both currencies accurately', () => {
-    expect(usdToVnd(2, DEFAULT_VND_RATE)).toBe(50_900);
+    expect(usdToVnd(2, DEFAULT_VND_RATE)).toBe(52_100);
     expect(formatMoney(1.5, 'USD', DEFAULT_VND_RATE)).toBe('$1.50');
     expect(formatMoney(0.0042, 'USD', DEFAULT_VND_RATE)).toBe('$0.0042');
     expect(formatMoney(0.01, 'USD', DEFAULT_VND_RATE)).toBe('$0.01');

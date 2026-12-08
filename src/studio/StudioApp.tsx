@@ -53,7 +53,13 @@ import {
 } from '../engine/priceRegistry';
 import { computeLiveItemMetrics } from '../engine/accumulator';
 import { resolveCliModelPricing } from '../engine/cliModelMapper';
-import { getTodayLocalDateKey, normalizeDailyHistory } from '../engine/dailyHistory';
+import {
+  aggregateDailyPeriod,
+  getCurrentMonthKey,
+  getCurrentYearKey,
+  getTodayLocalDateKey,
+  normalizeDailyHistory,
+} from '../engine/dailyHistory';
 import { calculateCostReceipt, formatMoney } from '../engine/pricingMath';
 import { sharedSoundEngine } from '../engine/soundEngine';
 import {
@@ -938,10 +944,16 @@ export function StudioApp() {
   ];
 
   const hiddenIconEntries = Object.entries(config.hiddenIcons ?? {});
-  const todayDailyRecord = dailyHistory.days[getTodayLocalDateKey()];
+  const activeSummaryPeriod = config.summaryPeriod ?? 'month';
+  const summaryBadgeRecord =
+    activeSummaryPeriod === 'day'
+      ? dailyHistory.days[getTodayLocalDateKey()]
+      : activeSummaryPeriod === 'year'
+        ? aggregateDailyPeriod(dailyHistory.days, getCurrentYearKey())
+        : aggregateDailyPeriod(dailyHistory.days, getCurrentMonthKey());
   const todayDailyCostLabel =
-    todayDailyRecord && todayDailyRecord.totalCostUSD > 0
-      ? formatMoney(todayDailyRecord.totalCostUSD, config.currency, config.vndRate)
+    summaryBadgeRecord && summaryBadgeRecord.totalCostUSD > 0
+      ? formatMoney(summaryBadgeRecord.totalCostUSD, config.currency, config.vndRate)
       : null;
 
   const navTabs: TabItem<StudioTabId>[] = [

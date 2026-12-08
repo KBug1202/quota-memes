@@ -1,7 +1,8 @@
 use crate::accumulator::compute_live_item_metrics;
 use crate::models::{
     CatalogItem, DailyBreakdownEntry, DailyConversionMetrics, DailyHistoryFile,
-    DailySummaryPayload, DailyUsageRecord, PluginConfig, PluginState, MIN_ITEM_PRICE_USD,
+    DailySummaryPayload, DailyUsageRecord, MonthlySummaryRow, PluginConfig, PluginState,
+    MIN_ITEM_PRICE_USD,
 };
 use crate::storage::atomic_write_json;
 use chrono::{DateTime, Duration, Local, Timelike};
@@ -29,6 +30,47 @@ pub fn local_date_yesterday() -> String {
     (Local::now() - Duration::days(1))
         .format("%Y-%m-%d")
         .to_string()
+}
+
+pub fn local_month_current() -> String {
+    Local::now().format("%Y-%m").to_string()
+}
+
+pub fn local_year_current() -> String {
+    Local::now().format("%Y").to_string()
+}
+
+pub fn count_active_days(history: &DailyHistoryFile, prefix: &str) -> u32 {
+    history
+        .days
+        .iter()
+        .filter(|(date, rec)| {
+            (prefix.is_empty() || date.starts_with(prefix))
+                && (rec.total_tokens > 0 || rec.total_spent_usd > 0.0)
+        })
+        .count() as u32
+}
+
+pub fn aggregate_year_by_month(history: &DailyHistoryFile, year: i32) -> Vec<MonthlySummaryRow> {
+    (1..=12)
+        .map(|month| {
+            let ym = format!("{year:04}-{month:02}");
+            let agg = aggregate_period(history, &ym);
+            let active_days = count_active_days(history, &ym);
+            MonthlySummaryRow {
+                month: ym,
+                total_spent_usd: agg.total_spent_usd,
+                total_tokens: agg.total_tokens,
+                input_tokens: agg.input_tokens,
+                cache_write_tokens: agg.cache_write_tokens,
+                cache_read_tokens: agg.cache_read_tokens,
+                output_tokens: agg.output_tokens,
+                thinking_tokens: agg.thinking_tokens,
+                turn_count: agg.turn_count,
+                active_days,
+            }
+        })
+        .collect()
 }
 
 pub fn load_daily_history(data_dir: &Path) -> DailyHistoryFile {

@@ -7,7 +7,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'su-57',
     name: 'Chiến Đấu Cơ Su-57',
-    priceUSD: 35_000_000,
+    priceUSD: 40_000_000,
     category: 'tech',
     isCustom: false,
     svgId: 'su-57',
@@ -25,7 +25,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'brass-bullet',
     name: 'Đạn Đồng 5.56mm',
-    priceUSD: 0.4,
+    priceUSD: 0.5,
     category: 'tech',
     isCustom: false,
     svgId: 'brass-bullet',
@@ -43,7 +43,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'ram-ddr5-16gb',
     name: 'RAM DDR5 16GB',
-    priceUSD: 55.0,
+    priceUSD: 199.0,
     category: 'tech',
     isCustom: false,
     svgId: 'ram-ddr5-16gb',
@@ -52,7 +52,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'xbox-5',
     name: 'Xbox 5',
-    priceUSD: 599.99,
+    priceUSD: 799.99,
     category: 'tech',
     isCustom: false,
     svgId: 'xbox-5',
@@ -61,7 +61,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'mercedes-benz',
     name: 'Xe Hơi Mercedes-Benz',
-    priceUSD: 65_000,
+    priceUSD: 63_900,
     category: 'lifestyle',
     isCustom: false,
     svgId: 'mercedes-benz',
@@ -81,7 +81,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'quan-huy',
     name: 'Quân Huy Liên Quân',
-    priceUSD: 0.0196,
+    priceUSD: 0.0192,
     category: 'gaming',
     isCustom: false,
     svgId: 'quan-huy',
@@ -99,7 +99,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'robux',
     name: 'Robux Roblox',
-    priceUSD: 0.0125,
+    priceUSD: 0.01,
     category: 'gaming',
     isCustom: false,
     svgId: 'robux',
@@ -137,7 +137,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'pho-viet',
     name: 'Bát Phở Việt Nam',
-    priceUSD: 2.2,
+    priceUSD: 1.92,
     category: 'food',
     isCustom: false,
     svgId: 'pho-viet',
@@ -146,7 +146,7 @@ export const DEFAULT_ITEMS: CatalogItem[] = [
   {
     id: 'mi-hao-hao',
     name: 'Mì Tôm Hảo Hảo',
-    priceUSD: 0.2,
+    priceUSD: 0.17,
     category: 'food',
     isCustom: false,
     svgId: 'mi-hao-hao',
