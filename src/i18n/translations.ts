@@ -313,6 +313,17 @@ export interface StudioStrings {
   noCliPools: string;
   dailyWeekdaysShort: [string, string, string, string, string, string, string];
   dailyMonthsShort: string[];
+  closeModalTitle: string;
+  closeModalDesc: string;
+  closeModalStudioOnlyBtn: string;
+  closeModalQuitAllBtn: string;
+  closeModalCancelBtn: string;
+  closeModalRememberLabel: string;
+  closeBehaviorLabel: string;
+  closeBehaviorAsk: string;
+  closeBehaviorStudioOnly: string;
+  closeBehaviorQuitAll: string;
+  closeBehaviorDesc: string;
 }
 
 export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
@@ -606,6 +617,19 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     noCliPools: 'Chưa có CLI nào ghi nhận token hôm nay.',
     dailyWeekdaysShort: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'],
     dailyMonthsShort: ['Th1', 'Th2', 'Th3', 'Th4', 'Th5', 'Th6', 'Th7', 'Th8', 'Th9', 'Th10', 'Th11', 'Th12'],
+    closeModalTitle: 'Đóng Cài đặt (Studio)?',
+    closeModalDesc:
+      'Overlay vật phẩm vẫn đang chạy nền. Bạn muốn chỉ đóng cửa sổ Cài đặt hay tắt hoàn toàn cả Quota Memes?',
+    closeModalStudioOnlyBtn: 'Chỉ đóng Studio (giữ Overlay chạy nền)',
+    closeModalQuitAllBtn: 'Tắt tất cả (Studio + Overlay)',
+    closeModalCancelBtn: 'Hủy',
+    closeModalRememberLabel: 'Ghi nhớ lựa chọn của tôi (có thể đổi lại trong tab Hiển thị)',
+    closeBehaviorLabel: 'Hành vi khi đóng Studio',
+    closeBehaviorAsk: 'Luôn hỏi',
+    closeBehaviorStudioOnly: 'Chỉ đóng Studio',
+    closeBehaviorQuitAll: 'Tắt tất cả',
+    closeBehaviorDesc:
+      'Chọn việc xảy ra khi bấm đóng cửa sổ Studio lúc Overlay đang chạy nền.',
   },
   en: {
     loading: 'Loading Settings...',
@@ -897,6 +921,19 @@ export const STUDIO_STRINGS: Record<LanguageCode, StudioStrings> = {
     noCliPools: 'No CLI pools have spent tokens yet today.',
     dailyWeekdaysShort: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     dailyMonthsShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    closeModalTitle: 'Close Settings (Studio)?',
+    closeModalDesc:
+      'The floating Overlay is still running in the background. Do you want to close Studio only or quit Quota Memes completely?',
+    closeModalStudioOnlyBtn: 'Close Studio only (keep Overlay running)',
+    closeModalQuitAllBtn: 'Quit everything (Studio + Overlay)',
+    closeModalCancelBtn: 'Cancel',
+    closeModalRememberLabel: 'Remember my choice (changeable in the Display tab)',
+    closeBehaviorLabel: 'When closing Studio',
+    closeBehaviorAsk: 'Always ask',
+    closeBehaviorStudioOnly: 'Close Studio only',
+    closeBehaviorQuitAll: 'Quit everything',
+    closeBehaviorDesc:
+      'Choose what happens when you close the Studio window while Overlay is running in the background.',
   },
 };
 

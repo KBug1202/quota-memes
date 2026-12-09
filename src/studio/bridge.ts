@@ -36,6 +36,7 @@ declare global {
   interface Window {
     __quotaStudioResolve?: (id: string, response: StudioBridgeResponse) => void;
     __quotaStudioExternalUpdate?: (patch: Partial<StudioBootstrapData>) => void;
+    __quotaStudioCloseRequested?: () => void;
     ipc?: {
       postMessage: (message: string) => void;
     };
@@ -51,6 +52,7 @@ declare global {
 
 const pendingMap = new Map<string, PendingResolver>();
 const externalListeners = new Set<(patch: Partial<StudioBootstrapData>) => void>();
+const closeRequestListeners = new Set<() => void>();
 let seq = 1;
 
 if (typeof window !== 'undefined') {
@@ -73,6 +75,15 @@ if (typeof window !== 'undefined') {
       }
     }
   };
+  window.__quotaStudioCloseRequested = () => {
+    for (const cb of closeRequestListeners) {
+      try {
+        cb();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  };
 }
 
 export function subscribeStudioExternalUpdate(
@@ -81,6 +92,13 @@ export function subscribeStudioExternalUpdate(
   externalListeners.add(cb);
   return () => {
     externalListeners.delete(cb);
+  };
+}
+
+export function subscribeStudioCloseRequested(cb: () => void): () => void {
+  closeRequestListeners.add(cb);
+  return () => {
+    closeRequestListeners.delete(cb);
   };
 }
 
@@ -173,6 +191,7 @@ function createFallbackBootstrap(): StudioBootstrapData {
     quotaScope: 'per-session',
     rainScope: 'cli-window',
     summaryPeriod: 'month',
+    studioCloseBehavior: 'ask',
     dailyResetOverlayAtMidnight: true,
     dailySummaryEnabled: true,
     dailySummaryHour: 22,

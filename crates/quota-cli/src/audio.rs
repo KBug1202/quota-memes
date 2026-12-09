@@ -41,7 +41,7 @@ fn parse_slot(raw: &str) -> Option<(SoundChannel, &'static str)> {
 }
 
 fn on_off_vi(b: bool) -> &'static str {
-    if b { "Bật" } else { "Tắt" }
+    if b { "On" } else { "Off" }
 }
 
 pub fn handle_audio(args: &[String]) -> i32 {
@@ -66,12 +66,12 @@ pub fn handle_audio(args: &[String]) -> i32 {
     if sub.is_empty() || sub == "status" {
         let a = &config.audio;
         let state_str = if a.muted {
-            "Đang tắt".to_string()
+            "Muted".to_string()
         } else {
-            format!("Đang bật ({}%)", a.master_volume)
+            format!("On ({}%)", a.master_volume)
         };
         println!(
-            "Âm thanh: {} · Chất âm: {} · UI: {} · Tích lũy/Chốt: {} · Mưa nảy: {}",
+            "Audio: {} · Timbre: {} · UI: {} · Progress/Stamp: {} · Rain bounce: {}",
             state_str,
             a.timbre.as_str(),
             on_off_vi(a.enable_ui_tactile),
@@ -94,7 +94,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
                 .and_then(|s| s.trim().parse::<i32>().ok())
                 .filter(|&v| (0..=100).contains(&v));
             let Some(v) = parsed else {
-                eprintln!("Âm lượng phải là số từ 0 đến 100.");
+                eprintln!("Volume must be an integer from 0 to 100.");
                 return 1;
             };
             config.audio.master_volume = v as u32;
@@ -165,7 +165,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
                 let _ = save_plugin_config(&config, &data_dir);
                 notify_config_changed(&data_dir);
                 println!(
-                    "Đã tạo & kích hoạt gói âm thanh \"{created_name}\" ({created_id}, fallback={created_fb})."
+                    "Created & activated sound bundle \"{created_name}\" ({created_id}, fallback={created_fb})."
                 );
                 return 0;
             }
@@ -179,7 +179,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
                     .map(|m| m.contains_key(target_id))
                     .unwrap_or(false);
                 if target_id.is_empty() || is_built_in_bundle_id(target_id) || !exists {
-                    eprintln!("Chỉ có thể xóa gói tùy chỉnh tồn tại (không thể xóa 4 gói mẫu).");
+                    eprintln!("Only existing custom bundles can be deleted (built-in bundles cannot be removed).");
                     return 1;
                 }
                 let _ = delete_bundle_sounds(target_id, &data_dir);
@@ -192,7 +192,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
                 config.audio = normalize_audio_bundles(&config.audio);
                 let _ = save_plugin_config(&config, &data_dir);
                 notify_config_changed(&data_dir);
-                println!("Đã xóa gói âm thanh \"{target_id}\".");
+                println!("Deleted sound bundle \"{target_id}\".");
                 return 0;
             }
 
@@ -206,7 +206,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
                 .unwrap_or(false);
             if !exists {
                 eprintln!(
-                    "Không tìm thấy gói âm thanh \"{target_id}\". Chạy \"quota-meme audio bundle list\"."
+                    "Sound bundle \"{target_id}\" not found. Run \"quota-meme audio bundle list\"."
                 );
                 return 1;
             }
@@ -216,7 +216,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
         "timbre" | "profile" | "style" => {
             let raw = args.get(1).map(|s| s.to_lowercase()).unwrap_or_default();
             let next = match raw.as_str() {
-                "water" | "nuoc" | "nước" => Some(AudioTimbre::Water),
+                "water" | "nuoc" => Some(AudioTimbre::Water),
                 "wood-paper" | "wood" | "moc" => Some(AudioTimbre::WoodPaper),
                 "arcade-8bit" | "8bit" | "arcade" => Some(AudioTimbre::Arcade8Bit),
                 "minimal" | "toigian" => Some(AudioTimbre::Minimal),
@@ -224,7 +224,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
             };
             let Some(timbre) = next else {
                 eprintln!(
-                    "Chất âm hợp lệ / Valid timbres: water | wood-paper | arcade-8bit | minimal."
+                    "Valid timbres: water | wood-paper | arcade-8bit | minimal."
                 );
                 return 1;
             };
@@ -234,7 +234,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
         }
         "ui" | "progress" | "bounce" => {
             let Some(flag) = parse_on_off(args.get(1).map(String::as_str)) else {
-                eprintln!("Vui lòng dùng \"quota-meme audio {sub} on|off\".");
+                eprintln!("Usage: quota-meme audio {sub} on|off");
                 return 1;
             };
             match sub.as_str() {
@@ -258,7 +258,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
             let (Some((slot_ch, slot_str)), Some(target_str)) = (parse_slot(&slot_raw), target)
             else {
                 eprintln!(
-                    "Cách dùng: quota-meme audio custom <ui|progress|stamp|bounce> <đường_dẫn_file | clear> [--bundle <id>]"
+                    "Usage: quota-meme audio custom <ui|progress|stamp|bounce> <file_path | clear> [--bundle <id>]"
                 );
                 return 1;
             };
@@ -270,14 +270,14 @@ pub fn handle_audio(args: &[String]) -> i32 {
                 .map(|m| m.contains_key(&bundle_id))
                 .unwrap_or(false);
             if !has_bundle {
-                eprintln!("Không tìm thấy gói âm thanh \"{bundle_id}\".");
+                eprintln!("Sound bundle \"{bundle_id}\" not found.");
                 return 1;
             }
 
             let target_lower = target_str.to_lowercase();
             if matches!(
                 target_lower.as_str(),
-                "clear" | "reset" | "default" | "none" | "xoa" | "xóa"
+                "clear" | "reset" | "default" | "none"
             ) {
                 let _ = clear_custom_sound(slot_str, &data_dir, &bundle_id);
                 if let Some(bundle) = config
@@ -291,7 +291,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
                 }
                 let _ = save_plugin_config(&config, &data_dir);
                 notify_config_changed(&data_dir);
-                println!("Đã xóa âm thanh cá nhân kênh \"{slot_str}\" trong gói \"{bundle_id}\".");
+                println!("Cleared custom sound for \"{slot_str}\" in bundle \"{bundle_id}\".");
                 return 0;
             }
 
@@ -311,12 +311,12 @@ pub fn handle_audio(args: &[String]) -> i32 {
                     let _ = save_plugin_config(&config, &data_dir);
                     notify_config_changed(&data_dir);
                     println!(
-                        "Đã gắn âm thanh cá nhân cho kênh \"{slot_str}\" trong gói \"{bundle_id}\": {orig_name}"
+                        "Assigned custom sound for \"{slot_str}\" in bundle \"{bundle_id}\": {orig_name}"
                     );
                     return 0;
                 }
                 Err(err) => {
-                    eprintln!("Không thể nhập âm thanh cá nhân: {err}");
+                    eprintln!("Failed to import custom sound: {err}");
                     return 1;
                 }
             }
@@ -331,7 +331,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
             let player = FoleyAudioPlayer::new();
             let played = player.play_preview_slot(slot, &config.audio);
             println!(
-                "Đang phát thử âm thanh \"{}\" (gói {}, {}%).",
+                "Testing sound \"{}\" (bundle {}, {}%).",
                 slot, active_label, config.audio.master_volume
             );
             if played {
@@ -340,7 +340,7 @@ pub fn handle_audio(args: &[String]) -> i32 {
             return 0;
         }
         _ => {
-            eprintln!("Lệnh audio không hợp lệ: \"{sub}\".");
+            eprintln!("Invalid audio command: \"{sub}\".");
             return 1;
         }
     }
@@ -348,12 +348,12 @@ pub fn handle_audio(args: &[String]) -> i32 {
     let _ = save_plugin_config(&config, &data_dir);
     notify_config_changed(&data_dir);
     let vol_str = if config.audio.muted {
-        "Tắt".to_string()
+        "Muted".to_string()
     } else {
         format!("{}%", config.audio.master_volume)
     };
     println!(
-        "Đã cập nhật âm thanh: {} · {} (UI:{} · Chốt:{} · Mưa:{})",
+        "Audio updated: {} · {} (UI:{} · Stamp:{} · Rain:{})",
         vol_str,
         config.audio.timbre.as_str(),
         on_off_vi(config.audio.enable_ui_tactile),

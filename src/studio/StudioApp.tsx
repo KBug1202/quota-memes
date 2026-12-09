@@ -90,6 +90,7 @@ import type {
 import {
   invokeStudioBridge,
   isNativeStudioBridgeAvailable,
+  subscribeStudioCloseRequested,
   subscribeStudioExternalUpdate,
   type StudioBootstrapData,
 } from './bridge';
@@ -116,6 +117,8 @@ export function StudioApp() {
   const [overlayRunning, setOverlayRunning] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState<string>('gemini-4-neon');
   const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [rememberCloseChoice, setRememberCloseChoice] = useState(false);
   const [isSyncingPrices, setIsSyncingPrices] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
   const [isRefreshingDaily, setIsRefreshingDaily] = useState(false);
@@ -249,31 +252,68 @@ export function StudioApp() {
     }
   }, [config]);
 
-  const handleCloseWindow = useCallback(() => {
+  const executeCloseStudioOnly = useCallback(async () => {
+    setCloseModalOpen(false);
     void invokeStudioBridge('closeStudio').catch(() => {
       if (typeof window !== 'undefined') window.close();
     });
   }, []);
 
+  const executeQuitAll = useCallback(async () => {
+    setCloseModalOpen(false);
+    void invokeStudioBridge('quitAll').catch(() => {
+      if (typeof window !== 'undefined') window.close();
+    });
+  }, []);
+
+  const handleCloseWindow = useCallback(() => {
+    if (!overlayRunning) {
+      void executeCloseStudioOnly();
+      return;
+    }
+    const behavior = configRef.current?.studioCloseBehavior ?? 'ask';
+    if (behavior === 'studio') {
+      void executeCloseStudioOnly();
+    } else if (behavior === 'all') {
+      void executeQuitAll();
+    } else {
+      setRememberCloseChoice(false);
+      setCloseModalOpen(true);
+    }
+  }, [overlayRunning, executeCloseStudioOnly, executeQuitAll]);
+
+  useEffect(() => {
+    return subscribeStudioCloseRequested(() => {
+      handleCloseWindow();
+    });
+  }, [handleCloseWindow]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !customModalOpen) {
-        const target = e.target as HTMLInputElement | null;
-        if (
-          target &&
-          target.dataset?.clearOnEscape === 'true' &&
-          typeof target.value === 'string' &&
-          target.value.length > 0
-        ) {
+      if (e.key === 'Escape') {
+        if (closeModalOpen) {
+          e.preventDefault();
+          setCloseModalOpen(false);
           return;
         }
-        e.preventDefault();
-        handleCloseWindow();
+        if (!customModalOpen) {
+          const target = e.target as HTMLInputElement | null;
+          if (
+            target &&
+            target.dataset?.clearOnEscape === 'true' &&
+            typeof target.value === 'string' &&
+            target.value.length > 0
+          ) {
+            return;
+          }
+          e.preventDefault();
+          handleCloseWindow();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [customModalOpen, handleCloseWindow]);
+  }, [closeModalOpen, customModalOpen, handleCloseWindow]);
 
   const persistConfig = useCallback(async (next: PluginConfig) => {
     setConfig(next);
@@ -1587,6 +1627,45 @@ export function StudioApp() {
                   </p>
                 </div>
 
+                <div
+                  data-testid="display-close-behavior-panel"
+                  className="rounded-xl border border-[var(--ink-hairline)] bg-[var(--paper-cream)] p-2.5 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Power size={14} strokeWidth={2.2} className="text-[var(--vermilion-ink)]" />
+                      <span className="text-xs font-extrabold text-[var(--ink-primary)]">
+                        {t.closeBehaviorLabel}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          ['ask', t.closeBehaviorAsk],
+                          ['studio', t.closeBehaviorStudioOnly],
+                          ['all', t.closeBehaviorQuitAll],
+                        ] as const
+                      ).map(([val, lbl]) => (
+                        <Button
+                          key={val}
+                          variant={(config.studioCloseBehavior ?? 'ask') === val ? 'gold' : 'paper'}
+                          size="sm"
+                          data-testid={`display-close-behavior-${val}`}
+                          onClick={() => {
+                            playUiClick();
+                            void persistConfig({ ...config, studioCloseBehavior: val });
+                          }}
+                        >
+                          {lbl}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    {t.closeBehaviorDesc}
+                  </p>
+                </div>
+
                 <Slider
                   label={t.fallHeightLabel}
                   min={0}
@@ -2526,6 +2605,106 @@ export function StudioApp() {
         onUiInteract={playUiClick}
         vndRate={config.vndRate}
       />
+
+      {closeModalOpen && (
+        <div
+          data-testid="studio-close-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="studio-close-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setCloseModalOpen(false)}
+        >
+          <div
+            className="anime-paper-surface w-full max-w-md rounded-2xl border-2 border-[var(--ink-primary)] bg-[var(--paper-ivory)] p-4 space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Power size={18} strokeWidth={2.4} className="text-[var(--vermilion-ink)] shrink-0" />
+                <h2
+                  id="studio-close-modal-title"
+                  className="font-display text-sm font-extrabold text-[var(--ink-primary)]"
+                >
+                  {t.closeModalTitle}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCloseModalOpen(false)}
+                aria-label={t.closeModalCancelBtn}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              >
+                <X size={14} strokeWidth={2.4} />
+              </button>
+            </div>
+
+            <p className="text-xs font-semibold leading-relaxed text-[var(--ink-secondary)]">
+              {t.closeModalDesc}
+            </p>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--ink-hairline)] bg-[var(--paper-cream)] px-2.5 py-2 text-xs font-semibold text-[var(--ink-primary)]">
+              <input
+                type="checkbox"
+                data-testid="studio-close-remember-checkbox"
+                checked={rememberCloseChoice}
+                onChange={(e) => setRememberCloseChoice(e.target.checked)}
+                className="h-4 w-4 accent-[var(--gold-fill)]"
+              />
+              <span>{t.closeModalRememberLabel}</span>
+            </label>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <Button
+                variant="jade"
+                size="sm"
+                data-testid="studio-close-only-btn"
+                className="w-full justify-center"
+                onClick={() => {
+                  playUiClick();
+                  void (async () => {
+                    if (rememberCloseChoice && config) {
+                      await persistConfig({ ...config, studioCloseBehavior: 'studio' });
+                    }
+                    await executeCloseStudioOnly();
+                  })();
+                }}
+              >
+                {t.closeModalStudioOnlyBtn}
+              </Button>
+              <Button
+                variant="vermilion"
+                size="sm"
+                data-testid="studio-quit-all-btn"
+                className="w-full justify-center"
+                onClick={() => {
+                  playUiClick();
+                  void (async () => {
+                    if (rememberCloseChoice && config) {
+                      await persistConfig({ ...config, studioCloseBehavior: 'all' });
+                    }
+                    await executeQuitAll();
+                  })();
+                }}
+              >
+                {t.closeModalQuitAllBtn}
+              </Button>
+              <Button
+                variant="paper"
+                size="sm"
+                data-testid="studio-close-cancel-btn"
+                className="w-full justify-center"
+                onClick={() => {
+                  playUiClick();
+                  setCloseModalOpen(false);
+                }}
+              >
+                {t.closeModalCancelBtn}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -7,7 +7,8 @@ use http::header::CONTENT_TYPE;
 use quota_audio::FoleyAudioPlayer;
 use quota_core::daily::load_daily_history;
 use quota_core::i18n::{get_lang, tr};
-use quota_core::ipc::is_overlay_running;
+use quota_core::ipc::{is_overlay_running, send_overlay_event};
+use quota_core::models::{OverlayEvent, StudioCloseBehavior};
 use quota_core::price_registry::maybe_auto_sync_pricing;
 use quota_core::storage::{
     get_data_dir, load_custom_items, load_plugin_config, load_plugin_state, resolve_plugin_root,
@@ -85,6 +86,9 @@ fn main() {
     let plugin_root = resolve_studio_plugin_root();
     let ui_dir = protocol::resolve_ui_dir(&plugin_root);
 
+    // Clear any stale CLI quit signal from before this Studio instance launched
+    let _ = std::fs::remove_file(data_dir.join("studio-quit.signal"));
+
     let initial_cfg = load_plugin_config(&data_dir);
     let initial_title = tr(get_lang(&initial_cfg), "studio_title");
 
@@ -116,6 +120,7 @@ fn main() {
 
     // Background external file & overlay status watcher (2s loop for config/overlay; state throttled to tokenPollIntervalSeconds, dailyHistory to dailyRefreshIntervalMinutes)
     let watcher_stop = Arc::new(AtomicBool::new(false));
+    let frontend_ready = Arc::new(AtomicBool::new(false));
     {
         let watch_data_dir = data_dir.clone();
         let watch_ctx = Arc::clone(&shared_ctx);
@@ -145,6 +150,13 @@ fn main() {
                 while !watch_stop.load(Ordering::Relaxed) {
                     thread::sleep(Duration::from_millis(2000));
                     if watch_stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+
+                    let quit_signal_path = watch_data_dir.join("studio-quit.signal");
+                    if quit_signal_path.exists() {
+                        let _ = std::fs::remove_file(&quit_signal_path);
+                        let _ = watch_proxy.send_event(UserEvent::CloseWindow);
                         break;
                     }
 
@@ -237,6 +249,7 @@ fn main() {
     let ipc_ctx = Arc::clone(&shared_ctx);
     let ipc_proxy = proxy.clone();
     let ipc_data_dir = data_dir.clone();
+    let ipc_frontend_ready = Arc::clone(&frontend_ready);
 
     #[cfg(target_os = "windows")]
     let studio_url = "https://quota-memes.localhost/studio.html";
@@ -391,6 +404,9 @@ fn main() {
                 }
 
                 _ => {
+                    if action == "getInitialData" {
+                        ipc_frontend_ready.store(true, Ordering::Relaxed);
+                    }
                     let outcome = match ipc_ctx.lock() {
                         Ok(mut ctx) => rpc::dispatch_sync(&mut ctx, &action, &payload),
                         Err(e) => rpc::RpcDispatchOutcome {
@@ -440,8 +456,29 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                watcher_stop.store(true, Ordering::Relaxed);
-                *control_flow = ControlFlow::Exit;
+                let ov_running = is_overlay_running(None);
+                if !ov_running || !frontend_ready.load(Ordering::Relaxed) {
+                    watcher_stop.store(true, Ordering::Relaxed);
+                    *control_flow = ControlFlow::Exit;
+                } else {
+                    let cfg = load_plugin_config(&data_dir);
+                    match cfg.studio_close_behavior {
+                        StudioCloseBehavior::CloseStudioOnly => {
+                            watcher_stop.store(true, Ordering::Relaxed);
+                            *control_flow = ControlFlow::Exit;
+                        }
+                        StudioCloseBehavior::QuitAll => {
+                            let _ = send_overlay_event(&OverlayEvent::Quit, None, 400);
+                            watcher_stop.store(true, Ordering::Relaxed);
+                            *control_flow = ControlFlow::Exit;
+                        }
+                        StudioCloseBehavior::Ask => {
+                            let _ = webview.evaluate_script(
+                                "window.__quotaStudioCloseRequested && window.__quotaStudioCloseRequested();",
+                            );
+                        }
+                    }
+                }
             }
             Event::UserEvent(user_event) => match user_event {
                 UserEvent::ResolveJs { id, response } => {

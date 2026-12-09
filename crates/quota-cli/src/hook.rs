@@ -80,13 +80,13 @@ fn absolutize_path(p: &Path) -> PathBuf {
 
 pub fn handle_replay(args: &[String]) -> i32 {
     let Some(raw_path) = args.first().map(String::as_str) else {
-        eprintln!("Vui lòng truyền đường dẫn file transcript.jsonl hợp lệ.");
+        eprintln!("Please pass a valid transcript.jsonl file path.");
         return 1;
     };
 
     let path = Path::new(raw_path);
     if !path.exists() {
-        eprintln!("Vui lòng truyền đường dẫn file transcript.jsonl hợp lệ.");
+        eprintln!("Please pass a valid transcript.jsonl file path.");
         return 1;
     }
 

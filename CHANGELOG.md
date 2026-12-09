@@ -5,6 +5,8 @@ All notable changes to **Quota Memes (Xưởng Quy Đổi Token)** are documente
 ## [1.2.0] - 2026-12-09
 
 ### Added
+- **Studio Close Confirmation Dialog (`studioCloseBehavior`):** Closing Studio (via OS `X`, header `×`, or `Esc`) while Overlay is running now asks whether to **Close Studio only (keep Overlay running)** or **Quit everything (Studio + Overlay)**, with a **Remember my choice** option configurable in the Display tab (`ask` | `studio` | `all`).
+- **New CLI Commands:** Added `quota-meme close-behavior [ask|studio|all]` and `quota-meme quit` (alias `exit`) to cleanly stop both Overlay and Studio cross-platform.
 - **Day / Month (Default) / Year Token Aggregation & Heatmap:** Added multi-period aggregation across Day, Month (default), and Year views in both Studio UI (`DailyHeatmapPanel`) and CLI (`quota-meme daily|summary [month|day|year]`), including 4-bucket cost splits, per-CLI/per-model breakdowns, and lossless item conversions.
 - **Per-Session Quota & 2D Rain Scope Isolation:** Isolated quota tracking and physics item rain per active session/window across both Windows (Win32) and Linux (Wayland/Hyprland) overlays.
 - **2026 Item Pricing & Valorant VP:** Updated default item prices to 2026 real-world values, switched Valorant Rank Rating (`valorant-rr`) to Valorant Points (`valorant-vp`), and aligned real-world gaming item pricing.
@@ -13,7 +15,8 @@ All notable changes to **Quota Memes (Xưởng Quy Đổi Token)** are documente
 - **Window Matcher Precision (Linux & Browsers):** Excluded web browsers from generic title fallback matching and added detection for the Linux Claude Desktop window class.
 
 ### Changed
-- **Documentation & Screenshots:** Updated `README.md` positioning callout and refreshed the live overlay screenshot (`docs/screenshots/agy-cli-live-overlay.png`).
+- **English-Only Terminal CLI:** All `quota-meme` terminal output, help, usage, and error messages now default to English, while Studio & Overlay UI continue to support Vietnamese and English (`quota-meme lang <vi|en>`).
+- **Documentation & Screenshots:** Updated `README.md` positioning callout, CLI quick controls, and refreshed the live overlay screenshot (`docs/screenshots/agy-cli-live-overlay.png`).
 
 ## [1.1.0] - 2026-12-07
 

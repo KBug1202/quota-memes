@@ -6,7 +6,8 @@ use crate::data::{
 use crate::models::{
     AudioSettings, CatalogItem, ComponentVisibilityConfig, CurrencyCode, LanguageCode,
     ModelPricing, PluginConfig, PluginState, PriceSource, PricingRegistryId, ProviderName,
-    QuotaScope, RainScope, RelativeAnchor, SessionBucket, SummaryPeriod, ThemeMode, TrackedAppId,
+    QuotaScope, RainScope, RelativeAnchor, SessionBucket, StudioCloseBehavior, SummaryPeriod,
+    ThemeMode, TrackedAppId,
     UiScale, DEFAULT_VND_RATE,
 };
 use crate::sound_bundles::normalize_audio_bundles;
@@ -242,6 +243,7 @@ pub fn create_default_plugin_config() -> PluginConfig {
         quota_scope: QuotaScope::PerSession,
         rain_scope: RainScope::CliWindow,
         summary_period: SummaryPeriod::Month,
+        studio_close_behavior: StudioCloseBehavior::Ask,
         daily_reset_overlay_at_midnight: true,
         daily_summary_enabled: true,
         daily_summary_hour: 22,

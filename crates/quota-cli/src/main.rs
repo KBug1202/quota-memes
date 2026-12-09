@@ -4,22 +4,20 @@ mod daily_cmd;
 mod hook;
 mod spawn;
 
-use quota_core::storage::{get_data_dir, load_plugin_config};
+use quota_core::models::LanguageCode;
 use std::process::ExitCode;
 
 fn run() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        let data_dir = get_data_dir();
-        commands::print_help(load_plugin_config(&data_dir).language);
+        commands::print_help(LanguageCode::En);
         return 0;
     };
     let rest = &args[1..];
 
     match cmd {
         "help" | "-h" | "--help" => {
-            let data_dir = get_data_dir();
-            commands::print_help(load_plugin_config(&data_dir).language);
+            commands::print_help(LanguageCode::En);
             0
         }
         "hook" => hook::handle_hook(),
@@ -54,10 +52,12 @@ fn run() -> i32 {
         "reset" => commands::handle_reset(rest),
         "overlay" => commands::handle_overlay(rest),
         "studio" => commands::handle_studio(),
+        "close-behavior" => commands::handle_close_behavior(rest),
+        "quit" | "exit" => commands::handle_quit(),
         "watch" => commands::handle_watch(),
         "replay" => hook::handle_replay(rest),
         _ => {
-            eprintln!("Không nhận diện được lệnh \"{cmd}\". Chạy \"quota-meme --help\".");
+            eprintln!("Unknown command \"{cmd}\". Run \"quota-meme --help\".");
             1
         }
     }

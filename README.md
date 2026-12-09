@@ -89,7 +89,8 @@ quota-meme daily month
 ### Quick Controls
 
 - **Left-drag** an overlay icon to move it inside its AI window; **right-click** for Quick Settings (volume, sound bundles, items, spam rain, hide icon).
-- Run `quota-meme recalculate --sync` to sync latest model rates and re-convert token spend non-destructively (safe while overlay/watcher daemons are running), `quota-meme overlay test 5` to preview item rain, or `quota-meme overlay stop` to stop the overlay.
+- Run `quota-meme recalculate --sync` to sync latest model rates and re-convert token spend non-destructively (safe while overlay/watcher daemons are running), `quota-meme overlay test 5` to preview item rain, `quota-meme close-behavior <ask|studio|all>` to configure what happens when closing Studio, or `quota-meme quit` to stop both Overlay and Studio completely.
+- All `quota-meme` terminal CLI commands output **English** by default (`quota-meme --help`), while Studio & Overlay UI support Vietnamese and English (`quota-meme lang <vi|en>`).
 
 ---
 

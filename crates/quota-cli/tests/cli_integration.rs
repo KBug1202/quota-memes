@@ -184,9 +184,9 @@ fn audio_commands_bundles_custom_and_self_test() {
     assert!(env.cmd(&["audio", "style", "moc"]).status.success());
     assert_eq!(env.status_json()["config"]["audio"]["timbre"], "wood-paper");
 
-    // Channels VI/EN
-    assert!(env.cmd(&["audio", "ui", "tắt"]).status.success());
-    assert!(env.cmd(&["audio", "progress", "bật"]).status.success());
+    // Channels
+    assert!(env.cmd(&["audio", "ui", "off"]).status.success());
+    assert!(env.cmd(&["audio", "progress", "on"]).status.success());
     assert!(env.cmd(&["audio", "bounce", "off"]).status.success());
     let s = env.status_json();
     assert_eq!(s["config"]["audio"]["enableUiTactile"], false);
@@ -269,7 +269,7 @@ fn fall_position_component_icon_and_flags() {
     // Fall
     assert!(env.cmd(&["fall", "320px"]).status.success());
     assert_eq!(env.status_json()["config"]["fallDistancePx"], 320);
-    assert!(env.cmd(&["fall", "đáy"]).status.success());
+    assert!(env.cmd(&["fall", "bottom"]).status.success());
     assert_eq!(env.status_json()["config"]["fallDistancePx"], 0);
     assert!(!env.cmd(&["fall", "50"]).status.success());
 
@@ -756,4 +756,35 @@ fn english_locale_outputs_for_status_item_daily_and_recalculate() {
     assert!(rec_out.status.success());
     let rec_json: Value = serde_json::from_slice(&rec_out.stdout).expect("valid recalculate JSON");
     assert_eq!(rec_json["summary"]["itemName"], "Hao Hao Noodles");
+}
+
+#[test]
+fn close_behavior_and_quit_commands_work_in_english() {
+    let env = TestEnv::new("close_quit");
+
+    // Default is ask
+    let get_out = env.cmd(&["close-behavior"]);
+    assert!(get_out.status.success());
+    let get_str = String::from_utf8_lossy(&get_out.stdout);
+    assert!(get_str.contains("studioCloseBehavior = ask"), "got: {get_str}");
+
+    // Switch to all
+    let set_all = env.cmd(&["close-behavior", "all"]);
+    assert!(set_all.status.success());
+    assert_eq!(env.status_json()["config"]["studioCloseBehavior"], "all");
+
+    // Switch to studio
+    let set_studio = env.cmd(&["close-behavior", "studio"]);
+    assert!(set_studio.status.success());
+    assert_eq!(env.status_json()["config"]["studioCloseBehavior"], "studio");
+
+    // Invalid value fails
+    assert!(!env.cmd(&["close-behavior", "invalid"]).status.success());
+
+    // quit writes studio-quit.signal and prints English confirmation
+    let quit_out = env.cmd(&["quit"]);
+    assert!(quit_out.status.success());
+    let quit_str = String::from_utf8_lossy(&quit_out.stdout);
+    assert!(quit_str.contains("Quota Memes stopped"), "got: {quit_str}");
+    assert!(env.home.join("studio-quit.signal").is_file());
 }

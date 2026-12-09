@@ -766,6 +766,27 @@ pub enum SummaryPeriod {
     Year,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum StudioCloseBehavior {
+    #[default]
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "studio")]
+    CloseStudioOnly,
+    #[serde(rename = "all")]
+    QuitAll,
+}
+
+impl StudioCloseBehavior {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::CloseStudioOnly => "studio",
+            Self::QuitAll => "all",
+        }
+    }
+}
+
 impl SummaryPeriod {
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -818,6 +839,7 @@ pub struct PluginConfig {
     pub quota_scope: QuotaScope,
     pub rain_scope: RainScope,
     pub summary_period: SummaryPeriod,
+    pub studio_close_behavior: StudioCloseBehavior,
     #[serde(default = "default_true")]
     pub daily_reset_overlay_at_midnight: bool,
     #[serde(default = "default_true")]

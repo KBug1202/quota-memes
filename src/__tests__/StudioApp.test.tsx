@@ -313,4 +313,40 @@ describe('StudioApp (Native Settings UI)', () => {
     expect(screen.getByTestId('catalog-item-pho-viet')).toBeInTheDocument();
     expect(screen.getByTestId('catalog-item-rtx-5090')).toBeInTheDocument();
   });
+
+  it('shows close confirmation modal when overlay is running and handles remember + quitAll', async () => {
+    const user = userEvent.setup();
+    render(<StudioApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('studio-close-btn')).toBeInTheDocument();
+    });
+
+    // Turn overlay ON (fallback bridge sets overlayRunning=true)
+    await user.click(screen.getByTestId('studio-overlay-toggle'));
+
+    // Click close button -> modal opens instead of closing immediately
+    await user.click(screen.getByTestId('studio-close-btn'));
+    expect(screen.getByTestId('studio-close-modal')).toBeInTheDocument();
+
+    // Check remember + click Quit everything
+    await user.click(screen.getByTestId('studio-close-remember-checkbox'));
+    await user.click(screen.getByTestId('studio-quit-all-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('studio-close-modal')).not.toBeInTheDocument();
+    });
+  });
+
+  it('closes Studio directly without modal when overlay is off', async () => {
+    const user = userEvent.setup();
+    render(<StudioApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('studio-close-btn')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId('studio-close-btn'));
+    expect(screen.queryByTestId('studio-close-modal')).not.toBeInTheDocument();
+  });
 });

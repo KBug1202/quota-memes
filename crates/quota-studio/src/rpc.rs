@@ -474,6 +474,19 @@ pub fn dispatch_sync(ctx: &mut RpcContext, action: &str, payload: &Value) -> Rpc
             close_window: true,
         },
 
+        "quitAll" => {
+            let _ = send_overlay_event(
+                &OverlayEvent::Quit,
+                ctx.ipc_endpoint_override.as_ref(),
+                400,
+            );
+            RpcDispatchOutcome {
+                response: RpcResponse::ok(json!({ "closing": true, "overlayStopped": true })),
+                new_window_title: None,
+                close_window: true,
+            }
+        }
+
         "openExternalUrl" => {
             let url = payload.get("url").and_then(|v| v.as_str()).unwrap_or("");
             if url.starts_with("https://") {
@@ -905,6 +918,15 @@ mod tests {
         let close = dispatch_sync(&mut ctx, "closeStudio", &json!({}));
         assert!(close.response.ok);
         assert!(close.close_window);
+
+        // quitAll sets close_window and stops overlay
+        let quit_all = dispatch_sync(&mut ctx, "quitAll", &json!({}));
+        assert!(quit_all.response.ok);
+        assert!(quit_all.close_window);
+        assert_eq!(
+            quit_all.response.data.unwrap()["overlayStopped"],
+            Value::Bool(true)
+        );
 
         // openExternalUrl blocks non-https safely without opening
         let ext = dispatch_sync(

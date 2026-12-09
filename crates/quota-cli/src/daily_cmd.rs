@@ -78,7 +78,7 @@ fn sorted_top_breakdown(map: &BTreeMap<String, DailyBreakdownEntry>) -> Vec<(&st
     rows
 }
 
-fn print_month_heatmap(history: &DailyHistoryFile, year: i32, month: u32, prefix: &str, lang: LanguageCode) {
+fn print_month_heatmap(history: &DailyHistoryFile, year: i32, month: u32, prefix: &str, _lang: LanguageCode) {
     let total_days = days_in_month(year, month);
     let mut max_val: f64 = 0.0;
     for d in 1..=total_days {
@@ -94,13 +94,8 @@ fn print_month_heatmap(history: &DailyHistoryFile, year: i32, month: u32, prefix
     let start_wd = first.weekday().num_days_from_monday() as usize;
 
     println!();
-    if lang == LanguageCode::En {
-        println!("  Heatmap ({prefix}):");
-        println!("  Mo Tu We Th Fr Sa Su");
-    } else {
-        println!("  Bản đồ nhiệt ({prefix}):");
-        println!("  T2 T3 T4 T5 T6 T7 CN");
-    }
+    println!("  Heatmap ({prefix}):");
+    println!("  Mo Tu We Th Fr Sa Su");
 
     let mut line = String::from("  ");
     for _ in 0..start_wd {
@@ -127,14 +122,10 @@ fn print_month_heatmap(history: &DailyHistoryFile, year: i32, month: u32, prefix
     if col > 0 {
         println!("{}", line.trim_end());
     }
-    if lang == LanguageCode::En {
-        println!("  Less · ░ ▒ ▓ █ More");
-    } else {
-        println!("  Ít · ░ ▒ ▓ █ Nhiều");
-    }
+    println!("  Less · ░ ▒ ▓ █ More");
 }
 
-fn print_year_heatmap(history: &DailyHistoryFile, year: i32, prefix: &str, lang: LanguageCode) {
+fn print_year_heatmap(history: &DailyHistoryFile, year: i32, prefix: &str, _lang: LanguageCode) {
     let jan1 = NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
     let dec31 = NaiveDate::from_ymd_opt(year, 12, 31).unwrap();
 
@@ -166,25 +157,13 @@ fn print_year_heatmap(history: &DailyHistoryFile, year: i32, prefix: &str, lang:
     }
 
     println!();
-    if lang == LanguageCode::En {
-        println!("  Heatmap ({prefix}):");
-    } else {
-        println!("  Bản đồ nhiệt ({prefix}):");
-    }
-    let labels = if lang == LanguageCode::En {
-        ["Mon", "   ", "Wed", "   ", "Fri", "   ", "Sun"]
-    } else {
-        ["T2 ", "   ", "T4 ", "   ", "T6 ", "   ", "CN "]
-    };
+    println!("  Heatmap ({prefix}):");
+    let labels = ["Mon", "   ", "Wed", "   ", "Fri", "   ", "Sun"];
     for (row_idx, row) in grid.iter().enumerate() {
         let row_str: String = row.iter().collect();
         println!("  {} {}", labels[row_idx], row_str.trim_end());
     }
-    if lang == LanguageCode::En {
-        println!("  Less · ░ ▒ ▓ █ More");
-    } else {
-        println!("  Ít · ░ ▒ ▓ █ Nhiều");
-    }
+    println!("  Less · ░ ▒ ▓ █ More");
 }
 
 pub fn handle_daily(args: &[String]) -> i32 {
@@ -327,9 +306,8 @@ pub fn handle_daily(args: &[String]) -> i32 {
         return 0;
     }
 
-    let is_en = config.language == LanguageCode::En;
     let localized_item_name =
-        quota_core::i18n::item_name(config.language, &item.id, Some(&item.name));
+        quota_core::i18n::item_name(LanguageCode::En, &item.id, Some(&item.name));
     let cost_str = format_money(record.total_spent_usd, config.currency, config.vnd_rate);
     let out_and_think = record.output_tokens + record.thinking_tokens;
     let has_split_costs = record.input_cost_usd > 0.0
@@ -353,86 +331,44 @@ pub fn handle_daily(args: &[String]) -> i32 {
         String::new()
     };
 
-    if is_en {
-        match &view {
-            DailyView::Day(_) => println!("◆ DAILY SUMMARY · {period}"),
-            DailyView::Month(_, _, _) => {
-                println!("◆ MONTHLY SUMMARY · {period} ({active_days} active days)")
-            }
-            DailyView::Year(_, _) => {
-                println!("◆ YEARLY SUMMARY · {period} ({active_days} active days)")
-            }
+    match &view {
+        DailyView::Day(_) => println!("◆ DAILY SUMMARY · {period}"),
+        DailyView::Month(_, _, _) => {
+            println!("◆ MONTHLY SUMMARY · {period} ({active_days} active days)")
         }
+        DailyView::Year(_, _) => {
+            println!("◆ YEARLY SUMMARY · {period} ({active_days} active days)")
+        }
+    }
+    println!(
+        "  Converted: {:.2} {} (+{} items)",
+        conversion.exact_units, localized_item_name, conversion.whole_count
+    );
+    if has_split_costs {
         println!(
-            "  Converted: {:.2} {} (+{} items)",
-            conversion.exact_units, localized_item_name, conversion.whole_count
+            "  Cost:      {} · {} tokens (In {} [{}]{} · CacheR {} [{}] · Out {} [{}]) · {} turns",
+            cost_str,
+            format_compact_tokens(record.total_tokens as f64),
+            format_compact_tokens(record.input_tokens as f64),
+            format_money(record.input_cost_usd, config.currency, config.vnd_rate),
+            cw_part,
+            format_compact_tokens(record.cache_read_tokens as f64),
+            format_money(record.cache_read_cost_usd, config.currency, config.vnd_rate),
+            format_compact_tokens(out_and_think as f64),
+            format_money(record.output_cost_usd, config.currency, config.vnd_rate),
+            record.turn_count,
         );
-        if has_split_costs {
-            println!(
-                "  Cost:      {} · {} tokens (In {} [{}]{} · CacheR {} [{}] · Out {} [{}]) · {} turns",
-                cost_str,
-                format_compact_tokens(record.total_tokens as f64),
-                format_compact_tokens(record.input_tokens as f64),
-                format_money(record.input_cost_usd, config.currency, config.vnd_rate),
-                cw_part,
-                format_compact_tokens(record.cache_read_tokens as f64),
-                format_money(record.cache_read_cost_usd, config.currency, config.vnd_rate),
-                format_compact_tokens(out_and_think as f64),
-                format_money(record.output_cost_usd, config.currency, config.vnd_rate),
-                record.turn_count,
-            );
-        } else {
-            println!(
-                "  Cost:      {} · {} tokens (In {}{} · Cache {} · Out {}) · {} turns",
-                cost_str,
-                format_compact_tokens(record.total_tokens as f64),
-                format_compact_tokens(record.input_tokens as f64),
-                cw_part,
-                format_compact_tokens(record.cache_read_tokens as f64),
-                format_compact_tokens(out_and_think as f64),
-                record.turn_count,
-            );
-        }
     } else {
-        match &view {
-            DailyView::Day(_) => println!("◆ TỔNG HỢP THEO NGÀY · {period}"),
-            DailyView::Month(_, _, _) => {
-                println!("◆ TỔNG HỢP THEO THÁNG · {period} ({active_days} ngày hoạt động)")
-            }
-            DailyView::Year(_, _) => {
-                println!("◆ TỔNG HỢP THEO NĂM · {period} ({active_days} ngày hoạt động)")
-            }
-        }
         println!(
-            "  Quy đổi:  {:.2} {} (+{} món)",
-            conversion.exact_units, localized_item_name, conversion.whole_count
+            "  Cost:      {} · {} tokens (In {}{} · Cache {} · Out {}) · {} turns",
+            cost_str,
+            format_compact_tokens(record.total_tokens as f64),
+            format_compact_tokens(record.input_tokens as f64),
+            cw_part,
+            format_compact_tokens(record.cache_read_tokens as f64),
+            format_compact_tokens(out_and_think as f64),
+            record.turn_count,
         );
-        if has_split_costs {
-            println!(
-                "  Chi phí:  {} · {} token (In {} [{}]{} · CacheR {} [{}] · Out {} [{}]) · {} lượt",
-                cost_str,
-                format_compact_tokens(record.total_tokens as f64),
-                format_compact_tokens(record.input_tokens as f64),
-                format_money(record.input_cost_usd, config.currency, config.vnd_rate),
-                cw_part,
-                format_compact_tokens(record.cache_read_tokens as f64),
-                format_money(record.cache_read_cost_usd, config.currency, config.vnd_rate),
-                format_compact_tokens(out_and_think as f64),
-                format_money(record.output_cost_usd, config.currency, config.vnd_rate),
-                record.turn_count,
-            );
-        } else {
-            println!(
-                "  Chi phí:  {} · {} token (In {}{} · Cache {} · Out {}) · {} lượt",
-                cost_str,
-                format_compact_tokens(record.total_tokens as f64),
-                format_compact_tokens(record.input_tokens as f64),
-                cw_part,
-                format_compact_tokens(record.cache_read_tokens as f64),
-                format_compact_tokens(out_and_think as f64),
-                record.turn_count,
-            );
-        }
     }
 
     let top_apps = sorted_top_breakdown(&record.by_app);
@@ -448,11 +384,7 @@ pub fn handle_daily(args: &[String]) -> i32 {
                 )
             })
             .collect();
-        if is_en {
-            println!("  Top CLIs:  {}", summary.join(" · "));
-        } else {
-            println!("  Top CLI:  {}", summary.join(" · "));
-        }
+        println!("  Top CLIs:  {}", summary.join(" · "));
     }
 
     let top_models = sorted_top_breakdown(&record.by_model);
@@ -467,15 +399,11 @@ pub fn handle_daily(args: &[String]) -> i32 {
                 )
             })
             .collect();
-        if is_en {
-            println!("  Models:    {}", summary.join(" · "));
-        } else {
-            println!("  Model:    {}", summary.join(" · "));
-        }
+        println!("  Models:    {}", summary.join(" · "));
     }
 
     match view {
-        DailyView::Month(y, m, ym) => print_month_heatmap(&history, y, m, &ym, config.language),
+        DailyView::Month(y, m, ym) => print_month_heatmap(&history, y, m, &ym, LanguageCode::En),
         DailyView::Year(y, yyyy) => {
             let active_months: Vec<&MonthlySummaryRow> = monthly_breakdown
                 .iter()
@@ -483,38 +411,22 @@ pub fn handle_daily(args: &[String]) -> i32 {
                 .collect();
             if !active_months.is_empty() {
                 println!();
-                if is_en {
-                    println!("  Monthly Breakdown ({yyyy}):");
-                } else {
-                    println!("  Tổng hợp theo từng tháng ({yyyy}):");
-                }
+                println!("  Monthly Breakdown ({yyyy}):");
                 for m in active_months {
                     let m_conv = compute_daily_conversion(m.total_spent_usd, item.price_usd);
                     let m_money = format_money(m.total_spent_usd, config.currency, config.vnd_rate);
-                    if is_en {
-                        println!(
-                            "    {}  {} · {} tok · +{:.0} {} ({}d)",
-                            m.month,
-                            m_money,
-                            format_compact_tokens(m.total_tokens as f64),
-                            m_conv.whole_count as f64,
-                            localized_item_name,
-                            m.active_days
-                        );
-                    } else {
-                        println!(
-                            "    {}  {} · {} token · +{} {} ({} ngày)",
-                            m.month,
-                            m_money,
-                            format_compact_tokens(m.total_tokens as f64),
-                            m_conv.whole_count,
-                            localized_item_name,
-                            m.active_days
-                        );
-                    }
+                    println!(
+                        "    {}  {} · {} tok · +{:.0} {} ({}d)",
+                        m.month,
+                        m_money,
+                        format_compact_tokens(m.total_tokens as f64),
+                        m_conv.whole_count as f64,
+                        localized_item_name,
+                        m.active_days
+                    );
                 }
             }
-            print_year_heatmap(&history, y, &yyyy, config.language);
+            print_year_heatmap(&history, y, &yyyy, LanguageCode::En);
         }
         DailyView::Day(_) => {}
     }
@@ -527,19 +439,15 @@ pub fn handle_summary_period(args: &[String]) -> i32 {
     let mut cfg = load_plugin_config(&data_dir);
     let Some(raw_arg) = args.first() else {
         let cur = cfg.summary_period.as_str();
-        if cfg.language == LanguageCode::En {
-            println!("Current summaryPeriod = {cur} (day | month | year).");
-        } else {
-            println!("Kỳ tổng hợp mặc định hiện tại: {cur} (day | month | year).");
-        }
+        println!("Current summaryPeriod = {cur} (day | month | year).");
         return 0;
     };
 
     let raw = raw_arg.trim().to_lowercase();
     let period = match raw.as_str() {
-        "day" | "daily" | "ngay" | "ngày" => SummaryPeriod::Day,
-        "month" | "monthly" | "thang" | "tháng" => SummaryPeriod::Month,
-        "year" | "yearly" | "nam" | "năm" => SummaryPeriod::Year,
+        "day" | "daily" => SummaryPeriod::Day,
+        "month" | "monthly" => SummaryPeriod::Month,
+        "year" | "yearly" => SummaryPeriod::Year,
         _ => {
             eprintln!("Usage: quota-meme summary-period <day | month | year>");
             return 1;
@@ -551,11 +459,7 @@ pub fn handle_summary_period(args: &[String]) -> i32 {
     notify_config_changed(&data_dir);
 
     let canonical = period.as_str();
-    if cfg.language == LanguageCode::En {
-        println!("Set summaryPeriod = {canonical}.");
-    } else {
-        println!("Đã đặt kỳ tổng hợp mặc định: {canonical}.");
-    }
+    println!("Set summaryPeriod = {canonical}.");
     0
 }
 
@@ -576,11 +480,7 @@ pub fn handle_quota_scope(args: &[String]) -> i32 {
     let _ = save_plugin_config(&cfg, &data_dir);
     notify_config_changed(&data_dir);
 
-    if cfg.language == LanguageCode::En {
-        println!("Set quotaScope = {raw}.");
-    } else {
-        println!("Đã đặt phạm vi quota: {raw}.");
-    }
+    println!("Set quotaScope = {raw}.");
     0
 }
 
@@ -589,11 +489,7 @@ pub fn handle_rain_scope(args: &[String]) -> i32 {
     let mut cfg = load_plugin_config(&data_dir);
     let Some(raw_arg) = args.first() else {
         let cur = cfg.rain_scope.as_str();
-        if cfg.language == LanguageCode::En {
-            println!("Current rainScope = {cur} (cli-window | everywhere).");
-        } else {
-            println!("Phạm vi đồ rơi hiện tại: {cur} (cli-window | everywhere).");
-        }
+        println!("Current rainScope = {cur} (cli-window | everywhere).");
         return 0;
     };
 
@@ -612,11 +508,7 @@ pub fn handle_rain_scope(args: &[String]) -> i32 {
     notify_config_changed(&data_dir);
 
     let canonical = scope.as_str();
-    if cfg.language == LanguageCode::En {
-        println!("Set rainScope = {canonical}.");
-    } else {
-        println!("Đã đặt phạm vi đồ rơi: {canonical}.");
-    }
+    println!("Set rainScope = {canonical}.");
     0
 }
 
@@ -632,14 +524,7 @@ pub fn handle_daily_reset(args: &[String]) -> i32 {
     let _ = save_plugin_config(&cfg, &data_dir);
     notify_config_changed(&data_dir);
 
-    if cfg.language == LanguageCode::En {
-        println!("Set daily-reset = {}.", if flag { "on" } else { "off" });
-    } else {
-        println!(
-            "Đã {} tự động reset overlay lúc 00:00.",
-            if flag { "bật" } else { "tắt" }
-        );
-    }
+    println!("Set daily-reset = {}.", if flag { "on" } else { "off" });
     0
 }
 
@@ -656,14 +541,7 @@ pub fn handle_daily_summary(args: &[String]) -> i32 {
         cfg.daily_summary_enabled = flag;
         let _ = save_plugin_config(&cfg, &data_dir);
         notify_config_changed(&data_dir);
-        if cfg.language == LanguageCode::En {
-            println!("Set daily-summary = {}.", if flag { "on" } else { "off" });
-        } else {
-            println!(
-                "Đã {} tổng kết cuối ngày.",
-                if flag { "bật" } else { "tắt" }
-            );
-        }
+        println!("Set daily-summary = {}.", if flag { "on" } else { "off" });
         return 0;
     }
 
@@ -688,10 +566,6 @@ pub fn handle_daily_summary(args: &[String]) -> i32 {
     let _ = save_plugin_config(&cfg, &data_dir);
     notify_config_changed(&data_dir);
 
-    if cfg.language == LanguageCode::En {
-        println!("Enabled daily summary at {hour:02}:{minute:02}.");
-    } else {
-        println!("Đã bật tổng kết cuối ngày lúc {hour:02}:{minute:02}.");
-    }
+    println!("Enabled daily summary at {hour:02}:{minute:02}.");
     0
 }
