@@ -2,6 +2,19 @@
 
 All notable changes to **Quota Memes (Xưởng Quy Đổi Token)** are documented in this file.
 
+## [1.2.0] - 2026-12-09
+
+### Added
+- **Day / Month (Default) / Year Token Aggregation & Heatmap:** Added multi-period aggregation across Day, Month (default), and Year views in both Studio UI (`DailyHeatmapPanel`) and CLI (`quota-meme daily|summary [month|day|year]`), including 4-bucket cost splits, per-CLI/per-model breakdowns, and lossless item conversions.
+- **Per-Session Quota & 2D Rain Scope Isolation:** Isolated quota tracking and physics item rain per active session/window across both Windows (Win32) and Linux (Wayland/Hyprland) overlays.
+- **2026 Item Pricing & Valorant VP:** Updated default item prices to 2026 real-world values, switched Valorant Rank Rating (`valorant-rr`) to Valorant Points (`valorant-vp`), and aligned real-world gaming item pricing.
+
+### Fixed
+- **Window Matcher Precision (Linux & Browsers):** Excluded web browsers from generic title fallback matching and added detection for the Linux Claude Desktop window class.
+
+### Changed
+- **Documentation & Screenshots:** Updated `README.md` positioning callout and refreshed the live overlay screenshot (`docs/screenshots/agy-cli-live-overlay.png`).
+
 ## [1.1.0] - 2026-12-07
 
 ### Added
