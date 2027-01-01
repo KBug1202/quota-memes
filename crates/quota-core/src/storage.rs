@@ -124,9 +124,8 @@ pub fn atomic_write_json<T: Serialize>(file_path: &Path, data: &T) -> std::io::R
     {
         let mut last_err = None;
         for attempt in 0..6 {
-            if file_path.exists() {
-                let _ = fs::remove_file(file_path);
-            }
+            // `fs::rename` already replaces the destination on Windows. Deleting it first would let
+            // other processes read a missing file (and fall back to defaults) or lose it on failure.
             match fs::rename(&tmp_path, file_path) {
                 Ok(()) => return Ok(()),
                 Err(e) => {
