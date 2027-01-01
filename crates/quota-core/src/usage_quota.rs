@@ -120,13 +120,18 @@ pub fn fetch_agy_usage_quota(
         }
     }
 
-    let mut child = match Command::new(&options.agy_bin)
-        .args(["usage", "--json"])
+    let mut cmd = Command::new(&options.agy_bin);
+    cmd.args(["usage", "--json"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
     {
+        // Studio has no console of its own: without this flag a terminal window pops up.
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(_) => return cached_snapshot.cloned(),
     };

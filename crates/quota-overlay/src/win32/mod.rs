@@ -49,7 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, KillTimer,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu,
     TranslateMessage, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
-    SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
+    HMENU, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -61,9 +61,30 @@ const TIMER_SYNC: usize = 2;
 const TIMER_DISK: usize = 3;
 const TIMER_RAIN: usize = 4;
 
+const CMD_MUTE: usize = 3001;
+const CMD_STUDIO: usize = 3002;
+const CMD_SPAM: usize = 3003;
+const CMD_RESET: usize = 3004;
+const CMD_SAVE_ANCHOR: usize = 3005;
+const CMD_HIDE: usize = 3006;
+const CMD_QUIT: usize = 3007;
+const CMD_RAIN_SCOPE_CLI: usize = 3008;
+const CMD_RAIN_SCOPE_EVERYWHERE: usize = 3009;
+const CMD_FALL_BASE: usize = 3100;
+const CMD_BUNDLE_BASE: usize = 3200;
+const CMD_ITEM_BASE: usize = 3300;
+const FALL_VALS: [u32; 4] = [160, 300, 500, 0];
+
 const CLASS_CONTROLLER: PCWSTR = w!("QuotaMemesControllerWnd");
 const CLASS_ICON: PCWSTR = w!("QuotaMemesIconWnd");
 const CLASS_RAIN: PCWSTR = w!("QuotaMemesRainWnd");
+
+/// Icon popup menu plus the id tables needed to decode the chosen command.
+struct IconQuickMenu {
+    hmenu: HMENU,
+    bundle_ids: Vec<(String, String)>,
+    item_ids: Vec<(String, String)>,
+}
 
 struct WinIconWidget {
     hwnd: HWND,
@@ -150,6 +171,7 @@ struct WinDaemon {
     hwnd_to_addr: HashMap<isize, String>,
     rain_bursts: Vec<WinRainBurst>,
     pid_path: PathBuf,
+    last_studio_launch: Option<Instant>,
 }
 
 thread_local! {
@@ -176,6 +198,7 @@ impl WinDaemon {
             hwnd_to_addr: HashMap::new(),
             rain_bursts: Vec::new(),
             pid_path: get_overlay_pid_path(),
+            last_studio_launch: None,
         };
         let _ = std::fs::write(&daemon.pid_path, std::process::id().to_string());
         daemon.start_watcher();
@@ -201,7 +224,15 @@ impl WinDaemon {
         }
     }
 
-    fn launch_studio(&self) {
+    fn launch_studio(&mut self) {
+        // A tray double-click delivers UP + DBLCLK + UP; open only one Studio window.
+        if self
+            .last_studio_launch
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.last_studio_launch = Some(Instant::now());
         let Some(bin) = OverlayDaemonState::resolve_sibling_binary("quota-meme-studio") else {
             return;
         };
@@ -645,7 +676,7 @@ impl WinDaemon {
         }
     }
 
-    fn show_icon_quick_menu(&mut self, addr: &str) {
+    fn build_icon_quick_menu(&self) -> Option<IconQuickMenu> {
         let lang = get_lang(&self.state.config);
         let muted = self.state.config.audio.muted;
         let cur_fall = self.state.config.fall_distance_px;
@@ -681,24 +712,10 @@ impl WinDaemon {
             item_ids.push((cust.id.clone(), cust.name.clone()));
         }
 
-        const CMD_MUTE: usize = 3001;
-        const CMD_STUDIO: usize = 3002;
-        const CMD_SPAM: usize = 3003;
-        const CMD_RESET: usize = 3004;
-        const CMD_SAVE_ANCHOR: usize = 3005;
-        const CMD_HIDE: usize = 3006;
-        const CMD_QUIT: usize = 3007;
-        const CMD_RAIN_SCOPE_CLI: usize = 3008;
-        const CMD_RAIN_SCOPE_EVERYWHERE: usize = 3009;
-        const CMD_FALL_BASE: usize = 3100;
-        const CMD_BUNDLE_BASE: usize = 3200;
-        const CMD_ITEM_BASE: usize = 3300;
-        let fall_vals: [u32; 4] = [160, 300, 500, 0];
-
         let comps = self.state.config.components.clone();
-        let cmd_id = unsafe {
+        let hmenu = unsafe {
             let Ok(hmenu) = CreatePopupMenu() else {
-                return;
+                return None;
             };
             let _ = AppendMenuW(
                 hmenu,
@@ -738,7 +755,7 @@ impl WinDaemon {
 
             if comps.show_quick_popup_fall {
                 if let Ok(sub_fall) = CreatePopupMenu() {
-                    for (i, &fv) in fall_vals.iter().enumerate() {
+                    for (i, &fv) in FALL_VALS.iter().enumerate() {
                         let lbl = if fv == 0 {
                             tr(lang, "fall_bottom").to_string()
                         } else {
@@ -842,23 +859,22 @@ impl WinDaemon {
                 CMD_QUIT,
                 PCWSTR(to_wide(tr(lang, "quit")).as_ptr()),
             );
-
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let _ = SetForegroundWindow(self.ctrl_hwnd);
-            let chosen = TrackPopupMenu(
-                hmenu,
-                TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD,
-                pt.x,
-                pt.y,
-                Some(0),
-                self.ctrl_hwnd,
-                None,
-            );
-            let _ = DestroyMenu(hmenu);
-            chosen.0 as usize
+            hmenu
         };
 
+        Some(IconQuickMenu {
+            hmenu,
+            bundle_ids,
+            item_ids,
+        })
+    }
+
+    fn handle_icon_menu_command(&mut self, addr: &str, cmd_id: usize, menu: &IconQuickMenu) {
+        let IconQuickMenu {
+            bundle_ids,
+            item_ids,
+            ..
+        } = menu;
         match cmd_id {
             0 => {}
             CMD_STUDIO => self.launch_studio(),
@@ -913,8 +929,8 @@ impl WinDaemon {
             CMD_QUIT => unsafe {
                 PostQuitMessage(0);
             },
-            c if (CMD_FALL_BASE..CMD_FALL_BASE + fall_vals.len()).contains(&c) => {
-                self.state.set_fall_distance(fall_vals[c - CMD_FALL_BASE]);
+            c if (CMD_FALL_BASE..CMD_FALL_BASE + FALL_VALS.len()).contains(&c) => {
+                self.state.set_fall_distance(FALL_VALS[c - CMD_FALL_BASE]);
             }
             c if (CMD_BUNDLE_BASE..CMD_BUNDLE_BASE + bundle_ids.len()).contains(&c) => {
                 let bid = &bundle_ids[c - CMD_BUNDLE_BASE].0;
@@ -950,6 +966,42 @@ impl WinDaemon {
         self.ipc_server = None;
         let _ = std::fs::remove_file(&self.pid_path);
     }
+}
+
+/// Shows the icon popup menu. `TrackPopupMenu` runs a nested message loop that keeps
+/// dispatching our `WM_TIMER`s, so `DAEMON` must NOT be borrowed while the menu is open.
+fn show_icon_quick_menu(addr: &str) {
+    let built = DAEMON.with(|cell| {
+        let borrow = cell.borrow();
+        let d = borrow.as_ref()?;
+        Some((d.build_icon_quick_menu()?, d.ctrl_hwnd))
+    });
+    let Some((menu, ctrl_hwnd)) = built else {
+        return;
+    };
+
+    let cmd_id = unsafe {
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(ctrl_hwnd);
+        let chosen = TrackPopupMenu(
+            menu.hmenu,
+            TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD,
+            pt.x,
+            pt.y,
+            Some(0),
+            ctrl_hwnd,
+            None,
+        );
+        let _ = DestroyMenu(menu.hmenu);
+        chosen.0 as usize
+    };
+
+    DAEMON.with(|cell| {
+        if let Some(d) = cell.borrow_mut().as_mut() {
+            d.handle_icon_menu_command(addr, cmd_id, &menu);
+        }
+    });
 }
 
 unsafe extern "system" fn controller_wnd_proc(
@@ -1022,21 +1074,21 @@ unsafe extern "system" fn controller_wnd_proc(
             match ev {
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_BALLOONUSERCLICK => {
                     DAEMON.with(|cell| {
-                        if let Some(d) = cell.borrow().as_ref() {
+                        if let Some(d) = cell.borrow_mut().as_mut() {
                             d.launch_studio();
                         }
                     });
                 }
                 WM_RBUTTONUP => {
-                    DAEMON.with(|cell| {
-                        if let Some(d) = cell.borrow().as_ref() {
-                            show_tray_context_menu(
-                                hwnd,
-                                get_lang(&d.state.config),
-                                d.state.config.audio.muted,
-                            );
-                        }
+                    // Release the borrow first: the menu's nested message loop dispatches WM_TIMER.
+                    let menu_cfg = DAEMON.with(|cell| {
+                        cell.borrow()
+                            .as_ref()
+                            .map(|d| (get_lang(&d.state.config), d.state.config.audio.muted))
                     });
+                    if let Some((lang, muted)) = menu_cfg {
+                        show_tray_context_menu(hwnd, lang, muted);
+                    }
                 }
                 _ => {}
             }
@@ -1186,16 +1238,14 @@ unsafe extern "system" fn icon_wnd_proc(
             LRESULT(0)
         }
         WM_RBUTTONUP => {
-            DAEMON.with(|cell| {
-                let mut borrow = cell.borrow_mut();
-                let Some(d) = borrow.as_mut() else {
-                    return;
-                };
-                let Some(addr) = d.hwnd_to_addr.get(&(hwnd.0 as isize)).cloned() else {
-                    return;
-                };
-                d.show_icon_quick_menu(&addr);
+            let addr = DAEMON.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|d| d.hwnd_to_addr.get(&(hwnd.0 as isize)).cloned())
             });
+            if let Some(addr) = addr {
+                show_icon_quick_menu(&addr);
+            }
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),

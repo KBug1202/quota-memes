@@ -299,11 +299,12 @@ pub fn import_custom_sound(
                 Ok(out) if out.status.success() && dest.is_file() => Ok((dest, orig_name)),
                 Ok(out) => {
                     let stderr = String::from_utf8_lossy(&out.stderr);
-                    let tail = if stderr.len() > 200 {
-                        &stderr[stderr.len() - 200..]
-                    } else {
-                        &stderr
-                    };
+                    // Cut on a char boundary: ffmpeg echoes file names, which may be non-ASCII.
+                    let mut cut = stderr.len().saturating_sub(200);
+                    while !stderr.is_char_boundary(cut) {
+                        cut += 1;
+                    }
+                    let tail = &stderr[cut..];
                     Err(format!(
                         "Could not decode audio ({symphonia_err}); ffmpeg fallback also failed: {tail}"
                     ))

@@ -65,7 +65,10 @@ New-Item -ItemType Directory -Force -Path $LocalBin | Out-Null
 
 if (Get-Command agy -ErrorAction SilentlyContinue) {
   Write-Host "[quota-memes] Installing Antigravity CLI plugin..." -ForegroundColor Cyan
+  # Windows PowerShell 5.1 turns redirected native stderr into a terminating error under "Stop"
+  $ErrorActionPreference = "Continue"
   agy plugin uninstall quota-memes 2>$null | Out-Null
+  $ErrorActionPreference = "Stop"
   agy plugin install $PluginDir
   $InstalledBin = Join-Path $env:USERPROFILE ".gemini\config\plugins\quota-memes\bin"
 } else {
@@ -73,10 +76,12 @@ if (Get-Command agy -ErrorAction SilentlyContinue) {
 }
 
 $CmdShim = Join-Path $LocalBin "quota-meme.cmd"
+# Keep the shim ASCII-safe when the Windows user name has accents (ASCII would write "?")
+$ShimBin = $InstalledBin.Replace($env:USERPROFILE, "%USERPROFILE%")
 @"
 @echo off
-"$InstalledBin\quota-meme.exe" %*
-"@ | Set-Content -Path $CmdShim -Encoding ASCII
+"$ShimBin\quota-meme.exe" %*
+"@ | Set-Content -Path $CmdShim -Encoding OEM
 
 # Create clickable Desktop & Start Menu shortcuts pointing to QuotaMemes.exe
 try {
